@@ -21,6 +21,10 @@ local oldGui = playerGui:FindFirstChild("SimpleESP_UI")
 if oldGui then
 	oldGui:Destroy()
 end
+local oldMarkers = playerGui:FindFirstChild("PranHub_Markers")
+if oldMarkers then
+	oldMarkers:Destroy()
+end
 
 -- ตรวจจับโซนปัจจุบัน (Lobby vs Pran)
 local LOBBY_PLACE_ID = 82610847982078
@@ -42,14 +46,18 @@ local currentZone = detectCurrentZone()
 
 -- โหลดรายชื่ออาวุธประชิดจากระบบเกม (ถ้ามี)
 local swordToolsMap = {}
+local swordConfigTable = nil
 pcall(function()
 	local systems = ReplicatedStorage:FindFirstChild("Systems")
 	local combat = systems and systems:FindFirstChild("Combat")
 	local swordConfigMod = combat and combat:FindFirstChild("SwordConfig")
 	if swordConfigMod then
 		local cfg = require(swordConfigMod)
-		if type(cfg) == "table" and type(cfg.Tools) == "table" then
-			swordToolsMap = cfg.Tools
+		if type(cfg) == "table" then
+			swordConfigTable = cfg
+			if type(cfg.Tools) == "table" then
+				swordToolsMap = cfg.Tools
+			end
 		end
 	end
 end)
@@ -147,6 +155,17 @@ local state = {
 	autoHeal = false,
 	killAura = false,
 	killAuraRange = 14,
+	autoSkill = false,
+	autoFireLighting = false,
+	autoPossession = false,
+	noFallDamage = false,
+	antiKnockback = false,
+	autoExitByDay = false,
+	autoExitTargetDay = 5,
+	autoExitOnBoss = false,
+	autoExitOnFlyingGhost = false,
+	autoExitPreBoss = false,
+	autoExitOnBloodMoon = false,
 	autoFarmAnimals = false,
 	autoFarmMonsters = false,
 	autoDigChests = false,
@@ -160,7 +179,7 @@ local state = {
 	selectedAnimals = {}, -- [SpeciesName] = true
 	pillPos = nil, -- { x = number, y = number }
 	perkTargets = {}, -- [perkId] = true (หยุดสุ่มเมื่อได้ Perk เหล่านี้)
-	perkStopRarity = nil, -- หยุดเมื่อได้ระดับนี้ขึ้นไป (Rare / Epic / Legendary)
+	perkStopRarity = nil, -- หยุดเมื่อได้ระดับนี้ขึ้นไป (Rare / Epic / Legendary / Mythical)
 }
 
 -- ==========================================
@@ -220,6 +239,17 @@ do
 			autoHeal = state.autoHeal == true,
 			killAura = state.killAura == true,
 			killAuraRange = tonumber(state.killAuraRange) or 14,
+			autoSkill = state.autoSkill == true,
+			autoFireLighting = state.autoFireLighting == true,
+			autoPossession = state.autoPossession == true,
+			noFallDamage = state.noFallDamage == true,
+			antiKnockback = state.antiKnockback == true,
+			autoExitByDay = state.autoExitByDay == true,
+			autoExitTargetDay = math.max(1, math.floor(tonumber(state.autoExitTargetDay) or 5)),
+			autoExitOnBoss = state.autoExitOnBoss == true,
+			autoExitOnFlyingGhost = state.autoExitOnFlyingGhost == true,
+			autoExitPreBoss = state.autoExitPreBoss == true,
+			autoExitOnBloodMoon = state.autoExitOnBloodMoon == true,
 			autoJoinForest = state.autoJoinForest == true,
 			selectedDifficulty = VALID_DIFFS[state.selectedDifficulty] and state.selectedDifficulty or "NORMAL",
 			selectedWeapon = (type(state.selectedWeapon) == "string") and state.selectedWeapon or nil,
@@ -269,6 +299,19 @@ do
 			end
 		end
 		if type(data.autoJoinForest) == "boolean" then state.autoJoinForest = data.autoJoinForest end
+		if type(data.autoSkill) == "boolean" then state.autoSkill = data.autoSkill end
+		if type(data.autoFireLighting) == "boolean" then state.autoFireLighting = data.autoFireLighting end
+		if type(data.autoPossession) == "boolean" then state.autoPossession = data.autoPossession end
+		if type(data.noFallDamage) == "boolean" then state.noFallDamage = data.noFallDamage end
+		if type(data.antiKnockback) == "boolean" then state.antiKnockback = data.antiKnockback end
+		if type(data.autoExitByDay) == "boolean" then state.autoExitByDay = data.autoExitByDay end
+		if tonumber(data.autoExitTargetDay) then
+			state.autoExitTargetDay = math.max(1, math.floor(tonumber(data.autoExitTargetDay)))
+		end
+		if type(data.autoExitOnBoss) == "boolean" then state.autoExitOnBoss = data.autoExitOnBoss end
+		if type(data.autoExitOnFlyingGhost) == "boolean" then state.autoExitOnFlyingGhost = data.autoExitOnFlyingGhost end
+		if type(data.autoExitPreBoss) == "boolean" then state.autoExitPreBoss = data.autoExitPreBoss end
+		if type(data.autoExitOnBloodMoon) == "boolean" then state.autoExitOnBloodMoon = data.autoExitOnBloodMoon end
 		if type(data.selectedDifficulty) == "string" and VALID_DIFFS[data.selectedDifficulty] then
 			state.selectedDifficulty = data.selectedDifficulty
 		end
@@ -297,7 +340,7 @@ do
 				end
 			end
 		end
-		if data.perkStopRarity == "Rare" or data.perkStopRarity == "Epic" or data.perkStopRarity == "Legendary" then
+		if data.perkStopRarity == "Rare" or data.perkStopRarity == "Epic" or data.perkStopRarity == "Legendary" or data.perkStopRarity == "Mythical" then
 			state.perkStopRarity = data.perkStopRarity
 		end
 		return true
@@ -311,6 +354,17 @@ do
 		state.autoHeal = false
 		state.killAura = false
 		state.killAuraRange = 14
+		state.autoSkill = false
+		state.autoFireLighting = false
+		state.autoPossession = false
+		state.noFallDamage = false
+		state.antiKnockback = false
+		state.autoExitByDay = false
+		state.autoExitTargetDay = 5
+		state.autoExitOnBoss = false
+		state.autoExitOnFlyingGhost = false
+		state.autoExitPreBoss = false
+		state.autoExitOnBloodMoon = false
 		state.autoJoinForest = false
 		state.selectedDifficulty = "NORMAL"
 		state.selectAllAnimals = true
@@ -401,9 +455,6 @@ local setPassObstaclesBtnVisual -- ผูกหลังสร้างปุ่
 
 local function syncPassObstacles()
 	local wantDisabled = shouldPassObstacles()
-	if setPassObstaclesBtnVisual then
-		setPassObstaclesBtnVisual(wantDisabled)
-	end
 	if wantDisabled == obstaclesCurrentlyDisabled then
 		return
 	end
@@ -767,8 +818,230 @@ local function bindGhostsFolder(ghostsFolder)
 end
 
 -- ==========================================
--- หมวด Pran: ระบบ ESP แคมป์ไฟ (Campfire / FireBox / HunterCamp)
+-- หมวด Pran: ระบบ ESP แคมป์ไฟ & บ้านต้นไม้ (Diamond Marker + StreamingEnabled Cache)
 -- ==========================================
+local campfireMarkers = {}
+do
+	local TREEHOUSE_POS = Vector3.new(3213.60009765625, 176, 81.5999984741211)
+	local TREEHOUSE_FILL = Color3.fromRGB(110, 225, 245)
+	local TREEHOUSE_ACCENT = Color3.fromRGB(255, 215, 95)
+	local CAMPFIRE_FILL = Color3.fromRGB(255, 145, 35)
+	local CAMPFIRE_ACCENT = Color3.fromRGB(255, 235, 145)
+
+	local markerGui = nil
+	local cachedMarkers = {} -- array of { id, title, isTreehouse, pos, part, target, container, diamond, arrow, label }
+
+	local function ensureMarkerGui()
+		if markerGui and markerGui.Parent then
+			return markerGui
+		end
+		local existing = playerGui:FindFirstChild("PranHub_Markers")
+		if existing then
+			existing:Destroy()
+		end
+		markerGui = Instance.new("ScreenGui")
+		markerGui.Name = "PranHub_Markers"
+		markerGui.ResetOnSpawn = false
+		markerGui.IgnoreGuiInset = true
+		markerGui.DisplayOrder = 4
+		markerGui.Enabled = state.campfireESP
+		markerGui.Parent = playerGui
+		return markerGui
+	end
+
+	local function createMarkerWidget(entry)
+		local gui = ensureMarkerGui()
+		local fillCol = entry.isTreehouse and TREEHOUSE_FILL or CAMPFIRE_FILL
+		local accentCol = entry.isTreehouse and TREEHOUSE_ACCENT or CAMPFIRE_ACCENT
+
+		local holder = Instance.new("Frame")
+		holder.Name = "Marker_" .. tostring(entry.id)
+		holder.Size = UDim2.fromOffset(120, 44)
+		holder.AnchorPoint = Vector2.new(0.5, 0.5)
+		holder.BackgroundTransparency = 1
+		holder.Visible = false
+		holder.Parent = gui
+
+		local diamond = Instance.new("Frame")
+		diamond.Name = "Diamond"
+		diamond.Size = UDim2.fromOffset(12, 12)
+		diamond.Position = UDim2.fromScale(0.5, 0.34)
+		diamond.AnchorPoint = Vector2.new(0.5, 0.5)
+		diamond.Rotation = 45
+		diamond.BackgroundColor3 = fillCol
+		diamond.BorderSizePixel = 0
+		diamond.Parent = holder
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = accentCol
+		stroke.Thickness = 1.6
+		stroke.Parent = diamond
+
+		local arrow = Instance.new("TextLabel")
+		arrow.Name = "Arrow"
+		arrow.Size = UDim2.fromOffset(14, 14)
+		arrow.Position = UDim2.fromScale(0.5, 0.02)
+		arrow.AnchorPoint = Vector2.new(0.5, 0.5)
+		arrow.BackgroundTransparency = 1
+		arrow.Text = "▲"
+		arrow.TextColor3 = accentCol
+		arrow.TextStrokeTransparency = 0.25
+		arrow.TextSize = 11
+		arrow.Font = Enum.Font.GothamBold
+		arrow.Visible = false
+		arrow.Parent = holder
+
+		local label = Instance.new("TextLabel")
+		label.Name = "Label"
+		label.Size = UDim2.new(1, 0, 0, 16)
+		label.Position = UDim2.new(0, 0, 0.58, 0)
+		label.BackgroundTransparency = 1
+		label.TextColor3 = entry.isTreehouse and TREEHOUSE_ACCENT or Color3.fromRGB(255, 205, 105)
+		label.TextStrokeTransparency = 0.2
+		label.TextSize = 11
+		label.Font = Enum.Font.GothamBold
+		label.Text = entry.title
+		label.Parent = holder
+
+		entry.container = holder
+		entry.diamond = diamond
+		entry.arrow = arrow
+		entry.label = label
+	end
+
+	local function registerCachedMarker(pos, title, isTreehouse, target, anchorPart)
+		if typeof(pos) ~= "Vector3" then
+			return nil
+		end
+		-- รวมจุดที่ใกล้กันไม่เกิน 14 studs เพื่อไม่ให้ซ้ำซ้อน (เช่น UpTreeFireBox กับ Treehouse ที่ pre-seed ไว้)
+		for _, m in ipairs(cachedMarkers) do
+			if (m.pos - pos).Magnitude <= 14 or (isTreehouse and m.isTreehouse) then
+				m.pos = pos
+				if anchorPart and anchorPart.Parent then
+					m.part = anchorPart
+				end
+				if target and target.Parent then
+					m.target = target
+				end
+				if isTreehouse then
+					m.isTreehouse = true
+					m.title = "Treehouse"
+				end
+				return m
+			end
+		end
+
+		local entry = {
+			id = #cachedMarkers + 1,
+			title = isTreehouse and "Treehouse" or (title or "Campfire"),
+			isTreehouse = isTreehouse == true,
+			pos = pos,
+			part = anchorPart,
+			target = target,
+		}
+		createMarkerWidget(entry)
+		table.insert(cachedMarkers, entry)
+		return entry
+	end
+
+	function campfireMarkers.register(pos, title, isTreehouse, target, anchorPart)
+		return registerCachedMarker(pos, title, isTreehouse, target, anchorPart)
+	end
+
+	function campfireMarkers.setEnabled(enabled)
+		if markerGui and markerGui.Parent then
+			markerGui.Enabled = enabled == true
+		end
+	end
+
+	function campfireMarkers.updateRender()
+		if not isRunning or not state.campfireESP then
+			if markerGui and markerGui.Parent then
+				markerGui.Enabled = false
+			end
+			return
+		end
+		if markerGui and markerGui.Parent and not markerGui.Enabled then
+			markerGui.Enabled = true
+		end
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		if vp.X <= 1 or vp.Y <= 1 then
+			return
+		end
+
+		local char = localPlayer.Character
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+		local refPos = myRoot and myRoot.Position or cam.CFrame.Position
+		local margin = 28
+		local cx, cy = vp.X * 0.5, vp.Y * 0.5
+
+		for _, m in ipairs(cachedMarkers) do
+			if m.container and m.container.Parent then
+				if m.part and m.part.Parent then
+					m.pos = m.part.Position
+				end
+				local worldPos = m.pos + Vector3.new(0, 2.5, 0)
+				local screenPos, onScreen = cam:WorldToViewportPoint(worldPos)
+				local dist = math.floor((refPos - m.pos).Magnitude)
+
+				local sx, sy = screenPos.X, screenPos.Y
+				local behind = (screenPos.Z < 0)
+				local offEdge = behind or sx < margin or sx > (vp.X - margin) or sy < margin or sy > (vp.Y - margin)
+
+				if offEdge then
+					if behind then
+						sx = vp.X - sx
+						sy = vp.Y - sy
+					end
+					local dx = sx - cx
+					local dy = sy - cy
+					local angle = math.atan2(dy, dx)
+					local maxX = cx - margin
+					local maxY = cy - margin
+					local scaleX = math.abs(dx) > 0.001 and (maxX / math.abs(dx)) or math.huge
+					local scaleY = math.abs(dy) > 0.001 and (maxY / math.abs(dy)) or math.huge
+					local s = math.min(scaleX, scaleY)
+					sx = cx + dx * s
+					sy = cy + dy * s
+
+					m.container.Position = UDim2.fromOffset(math.floor(sx), math.floor(sy))
+					m.arrow.Visible = true
+					m.arrow.Rotation = math.deg(angle) + 90
+				else
+					m.container.Position = UDim2.fromOffset(math.floor(sx), math.floor(sy))
+					m.arrow.Visible = false
+				end
+
+				m.label.Text = string.format("%s [%dm]", m.title, dist)
+				m.container.Visible = true
+			end
+		end
+	end
+
+	function campfireMarkers.init()
+		ensureMarkerGui()
+		if currentZone == "Pran" then
+			registerCachedMarker(TREEHOUSE_POS, "Treehouse", true, nil, nil)
+		end
+		RunService:BindToRenderStep(SCRIPT_ID .. "_Markers", Enum.RenderPriority.Camera.Value + 5, campfireMarkers.updateRender)
+	end
+
+	function campfireMarkers.cleanup()
+		pcall(function()
+			RunService:UnbindFromRenderStep(SCRIPT_ID .. "_Markers")
+		end)
+		table.clear(cachedMarkers)
+		if markerGui and markerGui.Parent then
+			markerGui:Destroy()
+		end
+		markerGui = nil
+	end
+end
+
 local function removeCampfireESP(target)
 	local entry = trackedCampfires[target]
 	if not entry then
@@ -855,6 +1128,10 @@ local function applyCampfireESP(target, customTitle)
 		return
 	end
 
+	local isTreehouse = (string.lower(target.Name) == "uptreefirebox")
+		or (customTitle == "Treehouse")
+		or (customTitle == "Tree Campfire")
+
 	local oldHL = target:FindFirstChild("CampfireESP_Highlight")
 	if oldHL then oldHL:Destroy() end
 	local oldBB = anchor:FindFirstChild("CampfireESP_Tag")
@@ -862,39 +1139,20 @@ local function applyCampfireESP(target, customTitle)
 
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "CampfireESP_Highlight"
-	highlight.FillColor = Color3.fromRGB(255, 140, 20)
-	highlight.OutlineColor = Color3.fromRGB(255, 240, 140)
+	highlight.FillColor = isTreehouse and Color3.fromRGB(110, 225, 245) or Color3.fromRGB(255, 140, 20)
+	highlight.OutlineColor = isTreehouse and Color3.fromRGB(255, 215, 95) or Color3.fromRGB(255, 240, 140)
 	highlight.FillTransparency = 0.45
 	highlight.OutlineTransparency = 0
 	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 	highlight.Enabled = state.campfireESP
 	highlight.Parent = target
 
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "CampfireESP_Tag"
-	billboard.Adornee = anchor
-	billboard.Size = UDim2.fromOffset(140, 28)
-	billboard.StudsOffset = Vector3.new(0, 3.2, 0)
-	billboard.AlwaysOnTop = true
-	billboard.Enabled = state.campfireESP
-	billboard.Parent = anchor
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.TextColor3 = Color3.fromRGB(255, 195, 70)
-	label.TextStrokeTransparency = 0.15
-	label.Font = Enum.Font.SourceSansBold
-	label.TextSize = 14
-	label.Text = customTitle or "Campfire"
-	label.Parent = billboard
+	campfireMarkers.register(anchor.Position, isTreehouse and "Treehouse" or (customTitle or "Campfire"), isTreehouse, target, anchor)
 
 	trackedCampfires[target] = {
 		highlight = highlight,
-		billboard = billboard,
-		label = label,
 		part = anchor,
-		title = customTitle or "Campfire",
+		title = isTreehouse and "Treehouse" or (customTitle or "Campfire"),
 	}
 end
 
@@ -908,7 +1166,7 @@ local function scanCampfires()
 				applyCampfireESP(campAnchor, "Hunter Camp")
 			end
 		elseif isCampfireCandidate(child) then
-			local titleText = (child.Name == "UpTreeFireBox") and "Tree Campfire" or "Campfire"
+			local titleText = (child.Name == "UpTreeFireBox") and "Treehouse" or "Campfire"
 			applyCampfireESP(child, titleText)
 		end
 	end
@@ -921,43 +1179,40 @@ local function scanCampfires()
 				local parentModel = desc:FindFirstAncestorOfClass("Model")
 				local target = (parentModel and parentModel ~= workspace) and parentModel or desc.Parent
 				if target and not trackedCampfires[target] then
-					applyCampfireESP(target, "Campfire")
+					applyCampfireESP(target, (target.Name == "UpTreeFireBox") and "Treehouse" or "Campfire")
 				end
 			end
 		elseif isCampfireCandidate(desc) then
-			applyCampfireESP(desc, (desc.Name == "UpTreeFireBox") and "Tree Campfire" or "Campfire")
+			applyCampfireESP(desc, (desc.Name == "UpTreeFireBox") and "Treehouse" or "Campfire")
 		end
 	end
 end
 
 local function updateAllCampfireESPVisibility()
+	campfireMarkers.setEnabled(state.campfireESP)
 	for target, entry in pairs(trackedCampfires) do
 		if target and target.Parent and entry.part and entry.part.Parent then
 			if entry.highlight then entry.highlight.Enabled = state.campfireESP end
-			if entry.billboard then entry.billboard.Enabled = state.campfireESP end
 		else
 			removeCampfireESP(target)
 		end
 	end
 end
 
--- อัปเดตระยะทางแคมป์ไฟเป็นระยะ (เบา ไม่กินเฟรม)
+campfireMarkers.init()
+
+-- สแกนแคมป์ไฟที่เพิ่ง stream เข้ามาใหม่เป็นระยะ (เบา ไม่กินเฟรม)
 task.spawn(function()
 	scanCampfires()
 	while isRunning do
 		if state.campfireESP then
-			local char = localPlayer.Character
-			local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 			for target, entry in pairs(trackedCampfires) do
 				if not target.Parent or not entry.part or not entry.part.Parent then
 					removeCampfireESP(target)
-				elseif myRoot and entry.label then
-					local dist = math.floor((myRoot.Position - entry.part.Position).Magnitude)
-					entry.label.Text = string.format("%s [%dm]", entry.title, dist)
 				end
 			end
 		end
-		task.wait(0.35)
+		task.wait(1.0)
 	end
 end)
 
@@ -966,7 +1221,7 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 	if isCampfireCandidate(child) then
 		task.delay(0.2, function()
 			if isRunning then
-				applyCampfireESP(child, (child.Name == "UpTreeFireBox") and "Tree Campfire" or "Campfire")
+				applyCampfireESP(child, (child.Name == "UpTreeFireBox") and "Treehouse" or "Campfire")
 			end
 		end)
 	end
@@ -1133,7 +1388,7 @@ local function stepChaseMovement(ctx, char, myHum, myRoot, targetPos, leadVel, s
 		or (heightDiff > 1.2 and flatDist < 12)
 		or ((ctx.stuckTime or 0) >= 0.35 and flatDist > 2)
 
-	if needJump and (now - (ctx.lastJumpTime or 0) >= 0.55) then
+	if needJump and (now - (ctx.lastJumpTime or 0) >= 1.0) then
 		if triggerSafeJump(char, myHum) then
 			ctx.lastJumpTime = now
 		end
@@ -1225,8 +1480,335 @@ local function isAnimalSelected(animal)
 	return state.selectedAnimals[sp] == true
 end
 
+local function isCharacterPossessed()
+	local char = localPlayer.Character
+	if not char then
+		return false
+	end
+	return char:GetAttribute("InPossession") == true or char:GetAttribute("Possessed") == true
+end
+
+local UTILITY_TOOL_NAMES = {
+	Pickaxe = true,
+	Axe = true,
+	Shovel = true,
+}
+
+-- ==========================================
+-- ระบบยิงปืน (Rifle / Double Barrel) + ตรวจ LOS / Strafe / Kite / Reload
+-- ==========================================
+local gunCombat = {}
+do
+	local gunConfigMod = nil
+	pcall(function()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		local combat = systems and systems:FindFirstChild("Combat")
+		local mod = combat and combat:FindFirstChild("GunConfig")
+		if mod then
+			gunConfigMod = require(mod)
+		end
+	end)
+
+	local FALLBACK_GUN_CONFIGS = {
+		["Rifle"] = {
+			Shot = { Range = 800, FalloffStart = 400, FalloffMinFactor = 0.7 },
+			FireCooldown = 0.45,
+			MagSize = 6,
+			AmmoAttr = "Ammo_Rifle",
+			ReloadSpeed = 1,
+			SeedMax = 1073741824,
+		},
+		["Double Barrel"] = {
+			Shot = { Range = 80, FalloffStart = 25, FalloffMinFactor = 0.5 },
+			FireCooldown = 0.55,
+			MagSize = 2,
+			AmmoAttr = "Ammo_Shells",
+			ReloadSpeed = 1,
+			SeedMax = 1073741824,
+		},
+	}
+
+	local function getGunRemotes()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		local combat = systems and systems:FindFirstChild("Combat")
+		local remotes = combat and combat:FindFirstChild("Remotes")
+		if not remotes then
+			return nil, nil
+		end
+		return remotes:FindFirstChild("GunFire"), remotes:FindFirstChild("GunReload")
+	end
+
+	function gunCombat.getConfig(toolName)
+		if type(toolName) ~= "string" then
+			return nil
+		end
+		if gunConfigMod and type(gunConfigMod.For) == "function" then
+			local ok, cfg = pcall(gunConfigMod.For, toolName)
+			if ok and type(cfg) == "table" then
+				return cfg
+			end
+		end
+		return FALLBACK_GUN_CONFIGS[toolName]
+	end
+
+	function gunCombat.isGun(tool)
+		if not tool or not tool:IsA("Tool") then
+			return false
+		end
+		if UTILITY_TOOL_NAMES[tool.Name] then
+			return false
+		end
+		if tool:GetAttribute("Mag") ~= nil then
+			return true
+		end
+		return gunCombat.getConfig(tool.Name) ~= nil
+	end
+
+	function gunCombat.getAmmoStatus(tool)
+		if not tool then
+			return 0, 0
+		end
+		local cfg = gunCombat.getConfig(tool.Name) or FALLBACK_GUN_CONFIGS["Rifle"]
+		local mag = tonumber(tool:GetAttribute("Mag"))
+		if mag == nil then
+			mag = tonumber(cfg.MagSize) or 6
+		end
+		local ammoAttr = cfg.AmmoAttr or "Ammo_Rifle"
+		local reserve = tonumber(localPlayer:GetAttribute(ammoAttr)) or 0
+		return mag, reserve, cfg
+	end
+
+	function gunCombat.hasAmmo(tool)
+		local mag, reserve = gunCombat.getAmmoStatus(tool)
+		return mag > 0 or reserve > 0
+	end
+
+	function gunCombat.hasClearLOS(char, originPos, targetModel, targetPos)
+		local dir = targetPos - originPos
+		local dist = dir.Magnitude
+		if dist < 1.5 then
+			return true
+		end
+		local ignore = { char, targetModel }
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.RespectCanCollide = false
+
+		local curOrigin = originPos
+		local remain = dist
+		local unitDir = dir.Unit
+		for _ = 1, 5 do
+			params.FilterDescendantsInstances = ignore
+			local hit = workspace:Raycast(curOrigin, unitDir * remain, params)
+			if not hit or not hit.Instance then
+				return true
+			end
+			local inst = hit.Instance
+			if inst:IsDescendantOf(targetModel) then
+				return true
+			end
+			-- ข้ามใบไม้/พุ่มไม้โปร่งแสงที่ไม่บังกระสุน
+			local lowerName = string.lower(inst.Name)
+			if inst.Transparency >= 0.5
+				or string.find(lowerName, "leaf")
+				or string.find(lowerName, "leaves")
+				or string.find(lowerName, "foliage")
+				or string.find(lowerName, "grass")
+			then
+				table.insert(ignore, inst)
+				curOrigin = hit.Position + unitDir * 0.25
+				remain = (targetPos - curOrigin).Magnitude
+				if remain <= 0.5 then
+					return true
+				end
+			else
+				return false
+			end
+		end
+		return false
+	end
+
+	function gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, targetModel, targetRoot, isMonster, labelName)
+		local now = os.clock()
+		local mag, reserve, cfg = gunCombat.getAmmoStatus(tool)
+		local gunFire, gunReload = getGunRemotes()
+
+		if mag <= 0 then
+			if reserve > 0 then
+				if gunReload and (now - (ctx.lastReloadTime or 0) >= 1.1) then
+					ctx.lastReloadTime = now
+					local perkMult = math.clamp(tonumber(localPlayer:GetAttribute("PerkReloadMultiplier")) or 1, 1, 2)
+					local reloadSpeed = (tonumber(cfg.ReloadSpeed) or 1) * perkMult
+					pcall(function()
+						gunReload:FireServer(tool, reloadSpeed)
+					end)
+				end
+				if setPranStatus then
+					setPranStatus(string.format("%s: Reloading (%d left)...", tool.Name, reserve), Color3.fromRGB(245, 205, 110))
+				end
+				return "reloading"
+			else
+				return "out_of_ammo"
+			end
+		end
+
+		local myPos = myRoot.Position
+		local tPos = targetRoot.Position
+		local toTarget = tPos - myPos
+		local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
+		local dist = toTarget.Magnitude
+		local shotCfg = type(cfg.Shot) == "table" and cfg.Shot or {}
+		local maxRange = tonumber(shotCfg.Range) or 800
+		local falloffStart = tonumber(shotCfg.FalloffStart) or 400
+		local desiredMax = math.min(falloffStart, isMonster and 110 or 130)
+		local kiteMin = isMonster and math.min(28, math.max(12, falloffStart * 0.8)) or 14
+
+		local aimOrigin = myPos + Vector3.new(0, 1.5, 0)
+		local aimTarget = tPos + Vector3.new(0, 0.4, 0)
+		local clearLOS = gunCombat.hasClearLOS(char, aimOrigin, targetModel, aimTarget)
+
+		if dist > desiredMax then
+			stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, desiredMax * 0.85)
+		elseif isMonster and dist < kiteMin and flatTo.Magnitude > 0.1 then
+			-- ถอยรักษาระยะปลอดภัยจากมอนสเตอร์ (25-32 studs สำหรับ Rifle)
+			local awayDir = -flatTo.Unit
+			local sideDir = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
+			local strafeSign = ((math.floor(now / 1.5) % 2) == 0) and 1 or -1
+			local kitePos = myPos + awayDir * 14 + sideDir * (6 * strafeSign)
+			stepChaseMovement(ctx, char, myHum, myRoot, kitePos, nil, 2)
+		elseif not clearLOS and flatTo.Magnitude > 0.1 then
+			-- โดนต้นไม้/หินบัง -> เดินเบี่ยงซ้าย-ขวาอัตโนมัติเพื่อหาแนวเล็ง
+			local sideDir = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
+			local strafeSign = ((math.floor(now / 1.2) % 2) == 0) and 1 or -1
+			local strafePos = myPos + sideDir * (10 * strafeSign) + flatTo.Unit * 3
+			stepChaseMovement(ctx, char, myHum, myRoot, strafePos, nil, 2)
+		else
+			setGameSprinting(false)
+			if myHum.Parent and myRoot.Parent then
+				myHum:MoveTo(myRoot.Position)
+			end
+		end
+
+		if flatTo.Magnitude > 0.2 then
+			myRoot.CFrame = CFrame.lookAt(myPos, Vector3.new(tPos.X, myPos.Y, tPos.Z))
+		end
+
+		local cooldown = tonumber(cfg.FireCooldown) or 0.45
+		if clearLOS and dist <= maxRange and gunFire and (now - (ctx.lastGunFireTime or 0) >= cooldown) then
+			ctx.lastGunFireTime = now
+			local aimDir = (aimTarget - aimOrigin).Unit
+			local seedMax = tonumber(cfg.SeedMax) or 1073741824
+			local seed = math.random(1, seedMax)
+			pcall(function()
+				gunFire:FireServer(tool, aimDir, seed)
+			end)
+		end
+
+		if setPranStatus then
+			local losTag = clearLOS and "" or " [Strafe]"
+			setPranStatus(
+				string.format("%s: %s (%dm | %d/%d)%s", tool.Name, labelName, math.floor(dist), mag, reserve, losTag),
+				isMonster and Color3.fromRGB(255, 145, 120) or Color3.fromRGB(130, 225, 165)
+			)
+		end
+
+		return "ok", dist
+	end
+end
+
+-- ==========================================
+-- ระบบ Auto Skill (Z / X / C ผ่าน MobileActions)
+-- ==========================================
+local skillHelper = {}
+do
+	local function isReadyAtReady(holder, attrName)
+		if not holder or not holder.GetAttribute then
+			return true
+		end
+		local readyAt = tonumber(holder:GetAttribute(attrName))
+		if not readyAt or readyAt <= 0 then
+			return true
+		end
+		local nowRef = (readyAt > 1e9) and workspace:GetServerTimeNow() or os.clock()
+		return readyAt <= nowRef
+	end
+
+	local function checkAttrReady(char, tool, attrName)
+		return isReadyAtReady(localPlayer, attrName)
+			and isReadyAtReady(char, attrName)
+			and isReadyAtReady(tool, attrName)
+	end
+
+	function skillHelper.tryUseSkills(ctx, char, tool)
+		if not state.autoSkill or not mobileActions or type(mobileActions.Fire) ~= "function" then
+			return
+		end
+		if not char or not tool or not tool:IsA("Tool") or gunCombat.isGun(tool) then
+			return
+		end
+		if tool:GetAttribute("NoSkill") == true then
+			return
+		end
+
+		local now = os.clock()
+		if now - (ctx.lastSkillTime or 0) < 0.45 then
+			return
+		end
+
+		-- ตรวจเงื่อนไข SwordConfig.SkillUnlocked (ถ้ามี)
+		local unlocked = true
+		if swordConfigTable and type(swordConfigTable.SkillUnlocked) == "function" then
+			local ok, res = pcall(swordConfigTable.SkillUnlocked, localPlayer, tool)
+			if ok and res == false then
+				unlocked = false
+			end
+		end
+		if not unlocked then
+			return
+		end
+
+		local toolName = tool.Name
+		local isDuo = (toolName == "DuoSwords" or toolName == "DuoSwordsOld" or tool:GetAttribute("DuoSwords") == true)
+		local hasAkom = (tool:GetAttribute("AkomSkill") == true or localPlayer:GetAttribute("AkomSkill") == true or char:GetAttribute("AkomSkill") == true)
+
+		local fired = false
+		if isDuo then
+			if checkAttrReady(char, tool, "DuoSwordSkillReadyAt") then
+				pcall(mobileActions.Fire, "Skill", "Begin")
+				fired = true
+			elseif checkAttrReady(char, tool, "DuoSpinReadyAt") then
+				pcall(mobileActions.Fire, "SkillX", "Begin")
+				fired = true
+			elseif checkAttrReady(char, tool, "DuoVReadyAt") then
+				pcall(mobileActions.Fire, "SkillC", "Begin")
+				fired = true
+			end
+		elseif hasAkom then
+			if checkAttrReady(char, tool, "AkomSkillReadyAt") then
+				pcall(mobileActions.Fire, "Skill", "Begin")
+				fired = true
+			elseif checkAttrReady(char, tool, "AkomSkill2ReadyAt") then
+				pcall(mobileActions.Fire, "SkillX", "Begin")
+				fired = true
+			end
+		else
+			if checkAttrReady(char, tool, "SwordSkillReadyAt") then
+				pcall(mobileActions.Fire, "Skill", "Begin")
+				fired = true
+			end
+		end
+
+		if fired then
+			ctx.lastSkillTime = now
+		end
+	end
+end
+
 local function isMeleeTool(tool)
 	if not tool or not tool:IsA("Tool") then
+		return false
+	end
+	if UTILITY_TOOL_NAMES[tool.Name] then
 		return false
 	end
 	if tool:GetAttribute("NoAttack") == true or tool:GetAttribute("Mag") ~= nil then
@@ -1236,6 +1818,10 @@ local function isMeleeTool(tool)
 		return true
 	end
 	return false
+end
+
+local function isCombatTool(tool)
+	return isMeleeTool(tool) or gunCombat.isGun(tool)
 end
 
 local function getOwnedMeleeWeapons()
@@ -1255,15 +1841,28 @@ local function getOwnedMeleeWeapons()
 	scan(localPlayer.Character)
 	scan(localPlayer:FindFirstChild("Backpack"))
 
-	table.sort(names, function(a, b)
-		local aIsTool = (a == "Pickaxe" or a == "Axe")
-		local bIsTool = (b == "Pickaxe" or b == "Axe")
-		if aIsTool ~= bIsTool then
-			return not aIsTool
-		end
-		return a < b
-	end)
+	table.sort(names)
+	return names
+end
 
+local function getOwnedCombatWeapons()
+	local names = {}
+	local seen = {}
+
+	local function scan(container)
+		if not container then return end
+		for _, child in ipairs(container:GetChildren()) do
+			if isCombatTool(child) and not seen[child.Name] then
+				seen[child.Name] = true
+				table.insert(names, child.Name)
+			end
+		end
+	end
+
+	scan(localPlayer.Character)
+	scan(localPlayer:FindFirstChild("Backpack"))
+
+	table.sort(names)
 	return names
 end
 
@@ -1289,7 +1888,7 @@ end
 local refreshWeaponButton
 
 local function ensureSelectedWeapon()
-	local owned = getOwnedMeleeWeapons()
+	local owned = getOwnedCombatWeapons()
 	if #owned == 0 then
 		state.selectedWeapon = nil
 		if refreshWeaponButton then refreshWeaponButton() end
@@ -1316,8 +1915,8 @@ local function equipSelectedWeapon(humanoid, activeFlagFn)
 		return nil
 	end
 
-	local tool = findToolByName(weaponName, true)
-	if not tool then
+	local tool = findToolByName(weaponName, false)
+	if not tool or not isCombatTool(tool) then
 		return nil
 	end
 
@@ -1330,6 +1929,29 @@ local function equipSelectedWeapon(humanoid, activeFlagFn)
 		end
 	end
 
+	if tool.Parent == localPlayer.Character then
+		return tool
+	end
+	return nil
+end
+
+local function equipFallbackMeleeWeapon(humanoid, activeFlagFn)
+	local ownedMelee = getOwnedMeleeWeapons()
+	if #ownedMelee == 0 then
+		return nil
+	end
+	local tool = findToolByName(ownedMelee[1], true)
+	if not tool then
+		return nil
+	end
+	if tool.Parent ~= localPlayer.Character then
+		humanoid:EquipTool(tool)
+		local waited = 0
+		while isRunning and activeFlagFn() and waited < 0.55 do
+			task.wait(0.05)
+			waited += 0.05
+		end
+	end
 	if tool.Parent == localPlayer.Character then
 		return tool
 	end
@@ -1398,9 +2020,26 @@ local function startAutoFarmAnimalsLoop()
 				continue
 			end
 
+			if isCharacterPossessed() then
+				setGameSprinting(false)
+				task.wait(0.15)
+				continue
+			end
+
 			local tool = equipSelectedWeapon(myHum, function() return state.autoFarmAnimals end)
+			if tool and gunCombat.isGun(tool) and not gunCombat.hasAmmo(tool) then
+				local fallbackMelee = equipFallbackMeleeWeapon(myHum, function() return state.autoFarmAnimals end)
+				if fallbackMelee then
+					tool = fallbackMelee
+				else
+					if setPranStatus then setPranStatus("Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
+					stopAutoFarmMovement()
+					task.wait(0.5)
+					continue
+				end
+			end
 			if not tool then
-				if setPranStatus then setPranStatus("No melee weapon found!", Color3.fromRGB(255, 140, 120)) end
+				if setPranStatus then setPranStatus("No combat weapon found!", Color3.fromRGB(255, 140, 120)) end
 				stopAutoFarmMovement()
 				task.wait(0.5)
 				continue
@@ -1426,7 +2065,9 @@ local function startAutoFarmAnimalsLoop()
 			local lastSampleTime = os.clock()
 			local ctx = {}
 
-			myHum:MoveTo(aRoot.Position)
+			if not gunCombat.isGun(tool) then
+				myHum:MoveTo(aRoot.Position)
+			end
 
 			while isRunning
 				and state.autoFarmAnimals
@@ -1439,6 +2080,13 @@ local function startAutoFarmAnimalsLoop()
 				and myHum.Health > 0
 				and myRoot.Parent
 			do
+				if isCharacterPossessed() then
+					setGameSprinting(false)
+					myHum:MoveTo(myRoot.Position)
+					task.wait(0.12)
+					continue
+				end
+
 				if tool.Parent ~= char then
 					tool = equipSelectedWeapon(myHum, function() return state.autoFarmAnimals end)
 					if not tool then break end
@@ -1451,28 +2099,54 @@ local function startAutoFarmAnimalsLoop()
 				lastTargetPos = aPos
 				lastSampleTime = now
 
-				local dist, heightDiff, stepAhead = stepChaseMovement(ctx, char, myHum, myRoot, aPos, vel, 5.5)
+				if gunCombat.isGun(tool) then
+					local gunRes, gDist = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, animal, aRoot, false, speciesName)
+					if gunRes == "out_of_ammo" then
+						local fallbackMelee = equipFallbackMeleeWeapon(myHum, function() return state.autoFarmAnimals end)
+						if fallbackMelee then
+							tool = fallbackMelee
+						else
+							if setPranStatus then setPranStatus("Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
+							break
+						end
+					else
+						local dCheck = gDist or (aPos - myRoot.Position).Magnitude
+						if aHum.Health < lastHp or dCheck < lastDist - 1.5 then
+							lastHp = aHum.Health
+							lastDist = dCheck
+							lastProgressTime = now
+						elseif now - lastProgressTime > 15 then
+							skipUntilMap[animal] = now + 15
+							break
+						end
+					end
+				else
+					local dist, heightDiff, stepAhead = stepChaseMovement(ctx, char, myHum, myRoot, aPos, vel, 5.5)
 
-				if setPranStatus then
-					setPranStatus(string.format("Animal: %s (%dm)", speciesName, math.floor(dist)), Color3.fromRGB(130, 225, 165))
-				end
+					if setPranStatus then
+						setPranStatus(string.format("Animal: %s (%dm)", speciesName, math.floor(dist)), Color3.fromRGB(130, 225, 165))
+					end
 
-				if aHum.Health < lastHp or dist < lastDist - 1.5 then
-					lastHp = aHum.Health
-					lastDist = dist
-					lastProgressTime = now
-				elseif now - lastProgressTime > 12 then
-					skipUntilMap[animal] = now + 15
-					break
-				end
+					if aHum.Health < lastHp or dist < lastDist - 1.5 then
+						lastHp = aHum.Health
+						lastDist = dist
+						lastProgressTime = now
+					elseif now - lastProgressTime > 12 then
+						skipUntilMap[animal] = now + 15
+						break
+					end
 
-				-- อย่าเพิ่งฟันถ้าเป้าหมายอยู่บนขั้นดินสูงกว่าเรา (ให้กระโดดขึ้นไปก่อน จะได้ไม่โดนล็อกกระโดด)
-				local canSwing = (dist <= 5.8) and (heightDiff <= 1.6) and (not stepAhead or dist <= 3.2)
-				if canSwing and now - lastActivateTime >= 0.16 then
-					lastActivateTime = now
-					pcall(function()
-						tool:Activate()
-					end)
+					-- อย่าเพิ่งฟันถ้าเป้าหมายอยู่บนขั้นดินสูงกว่าเรา (ให้กระโดดขึ้นไปก่อน จะได้ไม่โดนล็อกกระโดด)
+					local canSwing = (dist <= 5.8) and (heightDiff <= 1.6) and (not stepAhead or dist <= 3.2)
+					if canSwing then
+						skillHelper.tryUseSkills(ctx, char, tool)
+						if now - lastActivateTime >= 0.16 then
+							lastActivateTime = now
+							pcall(function()
+								tool:Activate()
+							end)
+						end
+					end
 				end
 
 				task.wait(0.05)
@@ -1547,9 +2221,26 @@ local function startAutoFarmMonstersLoop()
 				continue
 			end
 
+			if isCharacterPossessed() then
+				setGameSprinting(false)
+				task.wait(0.15)
+				continue
+			end
+
 			local tool = equipSelectedWeapon(myHum, function() return state.autoFarmMonsters end)
+			if tool and gunCombat.isGun(tool) and not gunCombat.hasAmmo(tool) then
+				local fallbackMelee = equipFallbackMeleeWeapon(myHum, function() return state.autoFarmMonsters end)
+				if fallbackMelee then
+					tool = fallbackMelee
+				else
+					if setPranStatus then setPranStatus("Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
+					stopAutoFarmMovement()
+					task.wait(0.5)
+					continue
+				end
+			end
 			if not tool then
-				if setPranStatus then setPranStatus("No melee weapon found!", Color3.fromRGB(255, 140, 120)) end
+				if setPranStatus then setPranStatus("No combat weapon found!", Color3.fromRGB(255, 140, 120)) end
 				stopAutoFarmMovement()
 				task.wait(0.5)
 				continue
@@ -1574,7 +2265,9 @@ local function startAutoFarmMonstersLoop()
 			local lastSampleTime = os.clock()
 			local ctx = {}
 
-			myHum:MoveTo(mRoot.Position)
+			if not gunCombat.isGun(tool) then
+				myHum:MoveTo(mRoot.Position)
+			end
 
 			while isRunning
 				and state.autoFarmMonsters
@@ -1586,6 +2279,13 @@ local function startAutoFarmMonstersLoop()
 				and myHum.Health > 0
 				and myRoot.Parent
 			do
+				if isCharacterPossessed() then
+					setGameSprinting(false)
+					myHum:MoveTo(myRoot.Position)
+					task.wait(0.12)
+					continue
+				end
+
 				if tool.Parent ~= char then
 					tool = equipSelectedWeapon(myHum, function() return state.autoFarmMonsters end)
 					if not tool then break end
@@ -1598,27 +2298,53 @@ local function startAutoFarmMonstersLoop()
 				lastTargetPos = mPos
 				lastSampleTime = now
 
-				local dist, heightDiff, stepAhead = stepChaseMovement(ctx, char, myHum, myRoot, mPos, vel, 5.8)
+				if gunCombat.isGun(tool) then
+					local gunRes, gDist = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, monster, mRoot, true, monster.Name)
+					if gunRes == "out_of_ammo" then
+						local fallbackMelee = equipFallbackMeleeWeapon(myHum, function() return state.autoFarmMonsters end)
+						if fallbackMelee then
+							tool = fallbackMelee
+						else
+							if setPranStatus then setPranStatus("Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
+							break
+						end
+					else
+						local dCheck = gDist or (mPos - myRoot.Position).Magnitude
+						if mHum.Health < lastHp or dCheck < lastDist - 1.5 then
+							lastHp = mHum.Health
+							lastDist = dCheck
+							lastProgressTime = now
+						elseif now - lastProgressTime > 16 then
+							skipUntilMap[monster] = now + 12
+							break
+						end
+					end
+				else
+					local dist, heightDiff, stepAhead = stepChaseMovement(ctx, char, myHum, myRoot, mPos, vel, 5.8)
 
-				if setPranStatus then
-					setPranStatus(string.format("Monster: %s (%dm)", monster.Name, math.floor(dist)), Color3.fromRGB(255, 145, 120))
-				end
+					if setPranStatus then
+						setPranStatus(string.format("Monster: %s (%dm)", monster.Name, math.floor(dist)), Color3.fromRGB(255, 145, 120))
+					end
 
-				if mHum.Health < lastHp or dist < lastDist - 1.5 then
-					lastHp = mHum.Health
-					lastDist = dist
-					lastProgressTime = now
-				elseif now - lastProgressTime > 15 then
-					skipUntilMap[monster] = now + 12
-					break
-				end
+					if mHum.Health < lastHp or dist < lastDist - 1.5 then
+						lastHp = mHum.Health
+						lastDist = dist
+						lastProgressTime = now
+					elseif now - lastProgressTime > 15 then
+						skipUntilMap[monster] = now + 12
+						break
+					end
 
-				local canSwing = (dist <= 6.2) and (heightDiff <= 2.2) and (not stepAhead or dist <= 3.5)
-				if canSwing and now - lastActivateTime >= 0.16 then
-					lastActivateTime = now
-					pcall(function()
-						tool:Activate()
-					end)
+					local canSwing = (dist <= 6.2) and (heightDiff <= 2.2) and (not stepAhead or dist <= 3.5)
+					if canSwing then
+						skillHelper.tryUseSkills(ctx, char, tool)
+						if now - lastActivateTime >= 0.16 then
+							lastActivateTime = now
+							pcall(function()
+								tool:Activate()
+							end)
+						end
+					end
 				end
 
 				task.wait(0.05)
@@ -1660,7 +2386,7 @@ local function startMonsterKillAuraLoop()
 			local myHum = char and char:FindFirstChildOfClass("Humanoid")
 			local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-			if not myHum or myHum.Health <= 0 or not myRoot then
+			if not myHum or myHum.Health <= 0 or not myRoot or isCharacterPossessed() then
 				task.wait(0.25)
 				continue
 			end
@@ -1701,6 +2427,9 @@ local function startMonsterKillAuraLoop()
 				end
 				if not tool then
 					tool = equipSelectedWeapon(myHum, function() return state.killAura end)
+					if tool and not isMeleeTool(tool) then
+						tool = equipFallbackMeleeWeapon(myHum, function() return state.killAura end)
+					end
 				end
 
 				if tool and tool.Parent == char then
@@ -1838,24 +2567,34 @@ local function findPromptInTarget(targetKey, sitePos, allowDisabled)
 	end
 
 	if sitePos then
-		local bestPrompt, bestDist = nil, 16
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if d:IsA("ProximityPrompt") and (allowDisabled or d.Enabled) then
-				local pName = string.lower(d.Name .. " " .. tostring(d.ActionText) .. " " .. tostring(d.ObjectText))
-				if d.Name == "DigPrompt" or string.find(pName, "dig") or string.find(pName, "chest") or string.find(pName, "open") then
-					local pPos = getPromptWorldPos(d)
-					if pPos then
-						local dist = (pPos - sitePos).Magnitude
-						if dist < bestDist then
-							bestDist = dist
-							bestPrompt = d
+		local function searchIn(container)
+			if not container then
+				return nil
+			end
+			local bestPrompt, bestDist = nil, 16
+			for _, d in ipairs(container:GetDescendants()) do
+				if d:IsA("ProximityPrompt") and (allowDisabled or d.Enabled) then
+					local pName = string.lower(d.Name .. " " .. tostring(d.ActionText) .. " " .. tostring(d.ObjectText))
+					if d.Name == "DigPrompt" or string.find(pName, "dig") or string.find(pName, "chest") or string.find(pName, "open") then
+						local pPos = getPromptWorldPos(d)
+						if pPos then
+							local dist = (pPos - sitePos).Magnitude
+							if dist < bestDist then
+								bestDist = dist
+								bestPrompt = d
+							end
 						end
 					end
 				end
 			end
-		end
-		if bestPrompt then
 			return bestPrompt
+		end
+
+		local found = searchIn(workspace:FindFirstChild("LocalDigSites"))
+			or searchIn(workspace:FindFirstChild("DigSites"))
+			or searchIn(workspace)
+		if found then
+			return found
 		end
 	end
 
@@ -2006,9 +2745,9 @@ local function startAutoDigChestsLoop()
 			local myHum = char and char:FindFirstChildOfClass("Humanoid")
 			local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-			if not myHum or myHum.Health <= 0 or not myRoot then
+			if not myHum or myHum.Health <= 0 or not myRoot or isCharacterPossessed() then
 				setGameSprinting(false)
-				task.wait(0.3)
+				task.wait(0.25)
 				continue
 			end
 
@@ -2509,10 +3248,21 @@ do
 		end
 		local model = part:FindFirstAncestorOfClass("Model")
 		if model and model ~= workspace and model.Parent ~= nil then
-			-- อย่าใช้ Model ใหญ่ระดับแมพ (เช่น MapBarrier)
+			-- อย่าใช้ Model ใหญ่ระดับแมพ (เช่น MapBarrier หรือขนาดเกิน 120 studs)
+			local okSize, ext = pcall(function()
+				return model:GetExtentsSize()
+			end)
+			if okSize and ext and (ext.X > 120 or ext.Y > 120 or ext.Z > 120) then
+				return part
+			end
 			local pName = model.Parent.Name
-			if pName ~= "Map_Forest" or string.find(string.lower(model.Name), "tree") or string.find(string.lower(model.Name), "boulder") or string.find(string.lower(model.Name), "rock") then
-				return model
+			local lowerName = string.lower(model.Name)
+			if pName == "Map_Forest"
+				and not string.find(lowerName, "tree")
+				and not string.find(lowerName, "boulder")
+				and not string.find(lowerName, "rock")
+			then
+				return part
 			end
 			return model
 		end
@@ -2788,9 +3538,9 @@ do
 				local myHum = char and char:FindFirstChildOfClass("Humanoid")
 				local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-				if not myHum or myHum.Health <= 0 or not myRoot then
+				if not myHum or myHum.Health <= 0 or not myRoot or isCharacterPossessed() then
 					setGameSprinting(false)
-					task.wait(0.3)
+					task.wait(0.25)
 					continue
 				end
 
@@ -3023,6 +3773,484 @@ do
 end
 
 -- ==========================================
+-- หมวด Pran: ระบบเอาชีวิตรอดและมินิเกมอัตโนมัติ (Fire Lighting, Possession, No Fall, Anti-KB)
+-- ==========================================
+local survivalTools = {}
+do
+	local fireLightingActive = false
+
+	local function getFireLightingEvent()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		if not systems then return nil end
+		local fl = systems:FindFirstChild("FireLighting")
+		local ev = fl and fl:FindFirstChild("FireLightingEvent")
+		if ev and ev:IsA("RemoteEvent") then
+			return ev
+		end
+		local found = systems:FindFirstChild("FireLightingEvent", true)
+		if found and found:IsA("RemoteEvent") then
+			return found
+		end
+		return nil
+	end
+
+	local function getPossessionEvent()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		local pos = systems and systems:FindFirstChild("Possession")
+		local ev = pos and pos:FindFirstChild("PossessionEvent")
+		if ev and ev:IsA("RemoteEvent") then
+			return ev
+		end
+		return nil
+	end
+
+	local function isFireMinigameOpen()
+		local char = localPlayer.Character
+		if char and char:GetAttribute("InFireLighting") == true then
+			return true
+		end
+		local gui = playerGui:FindFirstChild("FireMinigame")
+		if gui and gui:IsA("ScreenGui") and gui.Enabled then
+			for _, d in ipairs(gui:GetChildren()) do
+				if d:IsA("GuiObject") and d.Visible then
+					return true
+				end
+			end
+		end
+		return fireLightingActive
+	end
+
+	local function tapGuiButtons(guiRoot, namePattern)
+		if not guiRoot or type(firesignal) ~= "function" then
+			return
+		end
+		for _, desc in ipairs(guiRoot:GetDescendants()) do
+			if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible and desc.Active then
+				local ok = true
+				if namePattern then
+					ok = string.find(string.lower(desc.Name), namePattern) ~= nil
+				end
+				if ok then
+					pcall(firesignal, desc.Activated)
+				end
+			end
+		end
+	end
+
+	local function bindFireLightingRemote()
+		local ev = getFireLightingEvent()
+		if not ev then return end
+		table.insert(connections, ev.OnClientEvent:Connect(function(action)
+			if not isRunning then return end
+			local a = string.lower(tostring(action or ""))
+			if a == "start" or a == "begin" then
+				fireLightingActive = true
+			elseif a == "stop" or a == "end" or a == "cancel" or a == "finish" or a == "done" or a == "success" or a == "fail" then
+				fireLightingActive = false
+			end
+		end))
+	end
+
+	local function startFireLightingLoop()
+		task.spawn(function()
+			while isRunning do
+				if state.autoFireLighting and not isCharacterPossessed() and isFireMinigameOpen() then
+					local ev = getFireLightingEvent()
+					if ev then
+						pcall(function()
+							ev:FireServer("Hit")
+						end)
+					end
+					local gui = playerGui:FindFirstChild("FireMinigame")
+					if gui and gui:IsA("ScreenGui") and gui.Enabled then
+						tapGuiButtons(gui, "spark")
+					end
+					task.wait(0.22 + math.random() * 0.10)
+				else
+					task.wait(0.15)
+				end
+			end
+		end)
+	end
+
+	local function startPossessionLoop()
+		task.spawn(function()
+			while isRunning do
+				if state.autoPossession and isCharacterPossessed() then
+					local ev = getPossessionEvent()
+					if ev then
+						pcall(function()
+							ev:FireServer("Hit")
+						end)
+						pcall(function()
+							ev:FireServer("Tap")
+						end)
+					end
+					for _, gui in ipairs(playerGui:GetChildren()) do
+						if gui:IsA("ScreenGui") and gui.Enabled and string.find(string.lower(gui.Name), "possess") then
+							tapGuiButtons(gui, nil)
+						end
+					end
+					if setPranStatus then
+						setPranStatus("Auto Possession: Clearing...", Color3.fromRGB(235, 145, 255))
+					end
+					task.wait(0.14)
+				else
+					task.wait(0.15)
+				end
+			end
+		end)
+	end
+
+	local function bindPhysicsProtections()
+		table.insert(connections, RunService.Heartbeat:Connect(function()
+			if not isRunning then return end
+			if not state.noFallDamage and not state.antiKnockback then
+				return
+			end
+
+			local char = localPlayer.Character
+			if not char then return end
+			local myRoot = char:FindFirstChild("HumanoidRootPart")
+			local myHum = char:FindFirstChildOfClass("Humanoid")
+			if not myRoot or not myHum or myHum.Health <= 0 then
+				return
+			end
+
+			local possessed = isCharacterPossessed()
+
+			-- 1. No Fall Damage: ตรวจพื้นด้านล่าง 14 studs เมื่อตกเร็วกว่า -42 แล้วลดความเร็วแกน Y เป็น -30 ก่อนแตะพื้น
+			if state.noFallDamage and not possessed then
+				local vel = myRoot.AssemblyLinearVelocity
+				if vel.Y < -42 then
+					local params = RaycastParams.new()
+					params.FilterType = Enum.RaycastFilterType.Exclude
+					params.FilterDescendantsInstances = { char }
+					params.RespectCanCollide = true
+					local hit = workspace:Raycast(myRoot.Position, Vector3.new(0, -14, 0), params)
+					if hit then
+						myRoot.AssemblyLinearVelocity = Vector3.new(vel.X, -30, vel.Z)
+					end
+				end
+			end
+
+			-- 2. Anti-Knockback: ลบแรงผลักแปลกปลอมและจำกัดความเร็วแนวราบ (ยกเว้นตอน Dash / ปีนบันได / Possession)
+			if state.antiKnockback and not possessed then
+				local isClimbing = (char:GetAttribute("Climbing") == true)
+					or (char:GetAttribute("LadderSnap") == true)
+					or (myHum:GetState() == Enum.HumanoidStateType.Climbing)
+				local isDashing = (char:GetAttribute("Dashing") == true)
+					or (char:GetAttribute("DashLock") == true)
+					or (myRoot:FindFirstChild("DashVelocity") ~= nil)
+
+				for _, child in ipairs(myRoot:GetChildren()) do
+					if child:IsA("LinearVelocity") or child:IsA("BodyVelocity") or child:IsA("VectorForce") then
+						if child.Name ~= "DashVelocity" and child.Name ~= "DashAttachment" then
+							local att0 = child:IsA("LinearVelocity") and child.Attachment0 or (child:IsA("VectorForce") and child.Attachment0 or nil)
+							if not (att0 and att0.Name == "DashAttachment") then
+								pcall(function()
+									child:Destroy()
+								end)
+							end
+						end
+					end
+				end
+
+				if not isDashing and not isClimbing then
+					local vel = myRoot.AssemblyLinearVelocity
+					local horiz = Vector3.new(vel.X, 0, vel.Z)
+					if horiz.Magnitude > 38 then
+						local clamped = horiz.Unit * 24
+						myRoot.AssemblyLinearVelocity = Vector3.new(clamped.X, vel.Y, clamped.Z)
+					end
+				end
+			end
+		end))
+	end
+
+	function survivalTools.startAll()
+		bindFireLightingRemote()
+		startFireLightingLoop()
+		startPossessionLoop()
+		bindPhysicsProtections()
+	end
+end
+
+-- ==========================================
+-- หมวด World: สถานะโลก, พยากรณ์บอส 5 วัน และ Auto Extract (ExitVote)
+-- ==========================================
+local stopAllFarmModesUI = nil -- ผูกจาก buildFarmTab
+
+local worldSystem = {}
+do
+	local worldConfig = nil
+	local ghostSpawnConfig = nil
+	pcall(function()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		local worldFolder = systems and systems:FindFirstChild("World")
+		local wc = worldFolder and worldFolder:FindFirstChild("WorldConfig")
+		if wc then
+			worldConfig = require(wc)
+		end
+		local ghosts = systems and systems:FindFirstChild("Ghosts")
+		local gsc = ghosts and ghosts:FindFirstChild("GhostSpawnConfig")
+		if gsc then
+			ghostSpawnConfig = require(gsc)
+		end
+	end)
+
+	local exitVoteState = {
+		available = false,
+		leaving = false,
+		voted = false,
+		votes = 0,
+		need = 1,
+		total = 1,
+		countdown = nil,
+	}
+	local lastVoteSentAt = 0
+	local lastTriggerReason = nil
+
+	local function getWorldFolder()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		return systems and systems:FindFirstChild("World")
+	end
+
+	local function getExitVoteRemote()
+		local wf = getWorldFolder()
+		local ev = wf and wf:FindFirstChild("ExitVote")
+		if ev and ev:IsA("RemoteEvent") then
+			return ev
+		end
+		return nil
+	end
+
+	local function getBossForDay(dayNum)
+		if ghostSpawnConfig and type(ghostSpawnConfig.BossFor) == "function" then
+			local ok, bossName = pcall(ghostSpawnConfig.BossFor, dayNum)
+			if ok and type(bossName) == "string" and bossName ~= "" then
+				return bossName
+			end
+		end
+		return nil
+	end
+
+	local function hasActiveBoss()
+		local ghostsFolder = workspace:FindFirstChild("Ghosts")
+		if not ghostsFolder then return false, nil end
+		local bossFolder = ghostsFolder:FindFirstChild("Boss")
+		if bossFolder then
+			for _, desc in ipairs(bossFolder:GetDescendants()) do
+				if desc:IsA("Humanoid") and desc.Health > 0 and desc.Parent then
+					return true, desc.Parent.Name
+				end
+			end
+		end
+		for _, desc in ipairs(ghostsFolder:GetDescendants()) do
+			if desc:IsA("Humanoid") and desc.Health > 0 and desc.MaxHealth >= 300 and desc.Parent then
+				return true, desc.Parent.Name
+			end
+		end
+		return false, nil
+	end
+
+	local function hasActiveFlyingGhost()
+		local ghostsFolder = workspace:FindFirstChild("Ghosts")
+		if not ghostsFolder then return false, nil end
+		for _, desc in ipairs(ghostsFolder:GetDescendants()) do
+			if desc:IsA("Humanoid") and desc.Health > 0 and desc.Parent and desc.Parent:IsA("Model") then
+				local model = desc.Parent
+				local lowerName = string.lower(model.Name)
+				local isFlying = string.find(lowerName, "kahuk") ~= nil
+					or string.find(lowerName, "krasue") ~= nil
+					or model:GetAttribute("FlapAnchor") ~= nil
+					or model:GetAttribute("FlapPeriod") ~= nil
+					or desc:GetAttribute("FlapAnchor") ~= nil
+					or desc:GetAttribute("FlapPeriod") ~= nil
+				if isFlying then
+					return true, model.Name
+				end
+			end
+		end
+		return false, nil
+	end
+
+	function worldSystem.formatCountdown(sec)
+		local s = math.max(0, math.floor(tonumber(sec) or 0))
+		local m = math.floor(s / 60)
+		local r = s % 60
+		return string.format("%02d:%02d", m, r)
+	end
+
+	function worldSystem.getSnapshot()
+		local wf = getWorldFolder()
+		local day = (wf and tonumber(wf:GetAttribute("WorldDay"))) or 1
+		local dayMin = (wf and tonumber(wf:GetAttribute("DayMin"))) or 4
+		local nightMin = (wf and tonumber(wf:GetAttribute("NightMin"))) or 3
+		local dayVariant = (wf and wf:GetAttribute("DayVariant")) or "Clear"
+		local nightVariant = (wf and wf:GetAttribute("NightVariant")) or "Normal"
+
+		local dawn = (worldConfig and tonumber(worldConfig.Dawn)) or 6
+		local dusk = (worldConfig and tonumber(worldConfig.Dusk)) or 18
+		local hour = dawn
+		if wf and worldConfig and type(worldConfig.Now) == "function" then
+			local ok, h = pcall(worldConfig.Now, wf)
+			if ok and tonumber(h) then
+				hour = tonumber(h)
+			end
+		else
+			hour = Lighting.ClockTime
+		end
+
+		local isDay = (hour >= dawn and hour < dusk)
+		local secLeft = 0
+		if isDay then
+			local span = math.max(0.1, dusk - dawn)
+			secLeft = ((dusk - hour) / span) * (dayMin * 60)
+		else
+			local nightSpan = math.max(0.1, 24 - (dusk - dawn))
+			local hrsLeft = (hour >= dusk) and ((24 - hour) + dawn) or (dawn - hour)
+			secLeft = (hrsLeft / nightSpan) * (nightMin * 60)
+		end
+
+		local tonightBoss = getBossForDay(day)
+		local nextBossDay, nextBossName = nil, nil
+		for d = day, day + 20 do
+			local bn = getBossForDay(d)
+			if bn then
+				nextBossDay = d
+				nextBossName = bn
+				break
+			end
+		end
+
+		local forecast = {}
+		for offset = 1, 5 do
+			local fd = day + offset
+			local bn = getBossForDay(fd)
+			table.insert(forecast, {
+				day = fd,
+				boss = bn,
+			})
+		end
+
+		return {
+			inForest = (currentZone == "Pran" and wf ~= nil),
+			day = day,
+			hour = hour,
+			isDay = isDay,
+			secondsToTransition = secLeft,
+			dayVariant = tostring(dayVariant),
+			nightVariant = tostring(nightVariant),
+			tonightBoss = tonightBoss,
+			nextBossDay = nextBossDay,
+			nextBossName = nextBossName,
+			forecast = forecast,
+			exitState = exitVoteState,
+			lastTriggerReason = lastTriggerReason,
+		}
+	end
+
+	local function stopAllFarmsForExtract()
+		state.autoFarmAnimals = false
+		state.autoFarmMonsters = false
+		state.autoDigChests = false
+		state.autoChopWood = false
+		state.autoMineOre = false
+		if stopAllFarmModesUI then
+			pcall(stopAllFarmModesUI)
+		end
+		syncPassObstacles()
+		stopAutoFarmMovement()
+	end
+
+	local function evaluateAutoExtract()
+		if currentZone ~= "Pran" then
+			return nil
+		end
+		local snap = worldSystem.getSnapshot()
+		if not snap.inForest then
+			return nil
+		end
+
+		if state.autoExitByDay then
+			local targetDay = math.max(1, math.floor(tonumber(state.autoExitTargetDay) or 5))
+			if snap.day >= targetDay then
+				return string.format("Target Day %d reached", targetDay)
+			end
+		end
+
+		if state.autoExitOnBoss then
+			local bossUp, bossName = hasActiveBoss()
+			if bossUp then
+				return "Boss Spawned: " .. tostring(bossName or "Boss")
+			end
+		end
+
+		if state.autoExitOnFlyingGhost then
+			local flyUp, flyName = hasActiveFlyingGhost()
+			if flyUp then
+				return "Flying Ghost: " .. tostring(flyName or "Ghost")
+			end
+		end
+
+		if state.autoExitPreBoss then
+			if snap.tonightBoss and snap.isDay and snap.secondsToTransition <= 45 then
+				return string.format("Pre-Boss (%s in %s)", snap.tonightBoss, worldSystem.formatCountdown(snap.secondsToTransition))
+			end
+		end
+
+		if state.autoExitOnBloodMoon then
+			if snap.nightVariant == "BloodMoon" and (not snap.isDay or snap.secondsToTransition <= 30) then
+				return "BloodMoon Detected"
+			end
+		end
+
+		return nil
+	end
+
+	function worldSystem.startAll()
+		local ev = getExitVoteRemote()
+		if ev then
+			table.insert(connections, ev.OnClientEvent:Connect(function(action, payload)
+				if not isRunning then return end
+				if action == "State" and type(payload) == "table" then
+					exitVoteState = payload
+				end
+			end))
+			if currentZone == "Pran" then
+				pcall(function()
+					ev:FireServer("Get")
+				end)
+			end
+		end
+
+		task.spawn(function()
+			while isRunning do
+				local reason = evaluateAutoExtract()
+				if reason then
+					lastTriggerReason = reason
+					stopAllFarmsForExtract()
+					if setPranStatus then
+						setPranStatus("Auto Extract: " .. reason, Color3.fromRGB(110, 225, 245))
+					end
+
+					local remote = getExitVoteRemote()
+					local now = os.clock()
+					if remote and not exitVoteState.voted and not exitVoteState.leaving and (now - lastVoteSentAt >= 3.0) then
+						lastVoteSentAt = now
+						pcall(function()
+							remote:FireServer("Vote")
+						end)
+					end
+				end
+				task.wait(0.5)
+			end
+		end)
+	end
+end
+
+-- ==========================================
 -- ฟังก์ชันปิดการทำงานและล้างทรัพยากรทั้งหมด
 -- ==========================================
 local function cleanup()
@@ -3032,6 +4260,16 @@ local function cleanup()
 	isRunning = false
 	state.autoHeal = false
 	state.killAura = false
+	state.autoSkill = false
+	state.autoFireLighting = false
+	state.autoPossession = false
+	state.noFallDamage = false
+	state.antiKnockback = false
+	state.autoExitByDay = false
+	state.autoExitOnBoss = false
+	state.autoExitOnFlyingGhost = false
+	state.autoExitPreBoss = false
+	state.autoExitOnBloodMoon = false
 	state.autoFarmAnimals = false
 	state.autoFarmMonsters = false
 	state.autoDigChests = false
@@ -3045,6 +4283,7 @@ local function cleanup()
 	pcall(function()
 		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_Fullbright")
 	end)
+	campfireMarkers.cleanup()
 
 	for _, conn in ipairs(connections) do
 		if typeof(conn) == "RBXScriptConnection" and conn.Connected then
@@ -3555,7 +4794,7 @@ local function buildPranHubUI()
 	sideHint.Size = UDim2.new(1, -12, 0, 14)
 	sideHint.Position = UDim2.fromOffset(8, 26)
 	sideHint.BackgroundTransparency = 1
-	sideHint.Text = isTouchDevice and "Tap pill to hide" or "Press [X] to hide"
+	sideHint.Text = isTouchDevice and "Tap pill to hide" or "Press [INS/END] to hide"
 	sideHint.TextColor3 = THEME.TextMuted
 	sideHint.TextSize = 10
 	sideHint.TextXAlignment = Enum.TextXAlignment.Left
@@ -4035,10 +5274,11 @@ local function buildPranHubUI()
 		return row, pill
 	end
 
-	-- สร้าง 3 หน้าหลักที่จัดระเบียบใหม่
+	-- สร้าง 4 หน้าหลัก (Farm, Visuals, World, Lobby)
 	local farmPage = createPage("Farm", "Farm", "Auto Farm", "Weapons, animal filter & 5 farm modes", 1)
-	local visualsPage = createPage("Visuals", "Visuals", "Visuals & Utility", "ESP overlays, lighting & auto heal", 2)
-	local lobbyPage = createPage("Lobby", "Lobby", "Lobby Automation", "Auto join forest, perk gacha & codes", 3)
+	local visualsPage = createPage("Visuals", "Visuals", "Visuals & Utility", "ESP overlays, survival & minigames", 2)
+	local worldPage = createPage("World", "World", "World & Extract", "Day/Night status, boss forecast & auto extract", 3)
+	local lobbyPage = createPage("Lobby", "Lobby", "Lobby Automation", "Auto join forest, perk gacha & codes", 4)
 
 	for tabKey, info in pairs(tabEntries) do
 		table.insert(connections, info.btn.Activated:Connect(function()
@@ -4052,8 +5292,8 @@ local function buildPranHubUI()
 	local function buildFarmTab()
 		local loadoutCard = createSectionCard(farmPage, "Loadout & Target", nil, 1)
 
-		local _, weaponPill = createActionRow(loadoutCard, "Melee Weapon", "None", Color3.fromRGB(39, 68, 114), 1, function()
-			local owned = getOwnedMeleeWeapons()
+		local _, weaponPill = createActionRow(loadoutCard, "Combat Weapon", "None", Color3.fromRGB(39, 68, 114), 1, function()
+			local owned = getOwnedCombatWeapons()
 			if #owned == 0 then
 				state.selectedWeapon = nil
 				if refreshWeaponButton then refreshWeaponButton() end
@@ -4343,8 +5583,21 @@ local function buildPranHubUI()
 		end
 		refreshAuraRangeBtns()
 
+		local autoSkillSwitch = createSwitchRow(
+			auraCard,
+			"Auto Skill (Z / X / C)",
+			"Triggers weapon skills via MobileActions",
+			state.autoSkill,
+			3,
+			function(v)
+				state.autoSkill = v
+				configManager.save()
+			end
+		)
+
 		table.insert(resetUICallbacks, function()
 			auraSwitch.setValue(state.killAura)
+			autoSkillSwitch.setValue(state.autoSkill)
 			refreshAuraRangeBtns()
 		end)
 
@@ -4374,7 +5627,16 @@ local function buildPranHubUI()
 			end
 		end
 
-		farmSwitches.Animals = createSwitchRow(farmCard, "Auto Farm Animals", "Hunts filtered animals with melee weapon", state.autoFarmAnimals, 1, function(v)
+		stopAllFarmModesUI = function()
+			if farmSwitches.Animals then farmSwitches.Animals.setValue(false) end
+			if farmSwitches.Monsters then farmSwitches.Monsters.setValue(false) end
+			if farmSwitches.Dig then farmSwitches.Dig.setValue(false) end
+			if farmSwitches.Chop then farmSwitches.Chop.setValue(false) end
+			if farmSwitches.Mine then farmSwitches.Mine.setValue(false) end
+			refreshActivityIndicators()
+		end
+
+		farmSwitches.Animals = createSwitchRow(farmCard, "Auto Farm Animals", "Hunts filtered animals (Melee / Rifle)", state.autoFarmAnimals, 1, function(v)
 			setActiveFarmMode("Animals", v)
 		end)
 		farmSwitches.Monsters = createSwitchRow(farmCard, "Auto Farm Monsters", "Targets Ghosts & Bosses automatically", state.autoFarmMonsters, 2, function(v)
@@ -4404,7 +5666,7 @@ local function buildPranHubUI()
 			configManager.save()
 		end)
 
-		local campfireSwitch = createSwitchRow(espCard, "Campfire ESP", "Highlights campfires with distance [m]", state.campfireESP, 2, function(v)
+		local campfireSwitch = createSwitchRow(espCard, "Campfire ESP", "Diamond markers for Campfires & Treehouse", state.campfireESP, 2, function(v)
 			state.campfireESP = v
 			if v then
 				scanCampfires()
@@ -4453,6 +5715,26 @@ local function buildPranHubUI()
 				cnt > 0 and THEME.TextSecondary or Color3.fromRGB(245, 145, 130)
 			)
 		end))
+
+		local fireLightSwitch = createSwitchRow(worldCard, "Auto Fire Lighting", "Completes campfire lighting minigame automatically", state.autoFireLighting, 4, function(v)
+			state.autoFireLighting = v
+			configManager.save()
+		end)
+
+		local possessSwitch = createSwitchRow(worldCard, "Auto Possession", "Pauses farm & clears possession minigame", state.autoPossession, 5, function(v)
+			state.autoPossession = v
+			configManager.save()
+		end)
+
+		local noFallSwitch = createSwitchRow(worldCard, "No Fall Damage", "Clamps vertical fall velocity right before landing", state.noFallDamage, 6, function(v)
+			state.noFallDamage = v
+			configManager.save()
+		end)
+
+		local antiKBSwitch = createSwitchRow(worldCard, "Anti-Knockback", "Blocks monster knockback (preserves Dash & Climb)", state.antiKnockback, 7, function(v)
+			state.antiKnockback = v
+			configManager.save()
+		end)
 
 		-- การ์ด 3: ระบบเซฟและรีเซ็ตตั้งค่า (Auto-Save Config)
 		local cfgCard = createSectionCard(visualsPage, "Config & Save", configManager.canSave and "Auto-Save ON" or "Unsupported", 3)
@@ -4524,6 +5806,10 @@ local function buildPranHubUI()
 			fbSwitch.setValue(state.fullbright)
 			passSwitch.setValue(state.passObstaclesManual)
 			healSwitch.setValue(state.autoHeal)
+			fireLightSwitch.setValue(state.autoFireLighting)
+			possessSwitch.setValue(state.autoPossession)
+			noFallSwitch.setValue(state.noFallDamage)
+			antiKBSwitch.setValue(state.antiKnockback)
 			updateAllMonsterESPVisibility()
 			updateAllCampfireESPVisibility()
 			restoreLighting()
@@ -4538,6 +5824,301 @@ local function buildPranHubUI()
 		end))
 	end
 	buildVisualsTab()
+
+	-- ==========================================
+	-- แท็บ 3: WORLD (World Status & Forecast + Auto Extract Normal)
+	-- ==========================================
+	local function buildWorldTab()
+		local statusCard = createSectionCard(worldPage, "World Status & Forecast", "Live", 1)
+
+		local dayHeader = Instance.new("TextLabel")
+		dayHeader.Name = "DayHeaderLabel"
+		dayHeader.LayoutOrder = 1
+		dayHeader.Size = UDim2.new(1, 0, 0, 20)
+		dayHeader.BackgroundTransparency = 1
+		dayHeader.Text = "Day 1 • Day  (00:00 to Dusk)"
+		dayHeader.TextColor3 = THEME.TextPrimary
+		dayHeader.TextSize = 13
+		dayHeader.TextXAlignment = Enum.TextXAlignment.Left
+		dayHeader.ZIndex = 10
+		applyFont(dayHeader, "Bold")
+		dayHeader.Parent = statusCard
+
+		local variantRow = Instance.new("TextLabel")
+		variantRow.Name = "VariantLabel"
+		variantRow.LayoutOrder = 2
+		variantRow.Size = UDim2.new(1, 0, 0, 16)
+		variantRow.BackgroundTransparency = 1
+		variantRow.Text = "Day: Clear  •  Night: Normal"
+		variantRow.TextColor3 = Color3.fromRGB(245, 205, 105)
+		variantRow.TextSize = 11
+		variantRow.TextXAlignment = Enum.TextXAlignment.Left
+		variantRow.ZIndex = 10
+		applyFont(variantRow, "SemiBold")
+		variantRow.Parent = statusCard
+
+		local bossRow = Instance.new("TextLabel")
+		bossRow.Name = "BossInfoLabel"
+		bossRow.LayoutOrder = 3
+		bossRow.Size = UDim2.new(1, 0, 0, 16)
+		bossRow.BackgroundTransparency = 1
+		bossRow.Text = "Tonight: None  •  Next Boss: Day 5"
+		bossRow.TextColor3 = Color3.fromRGB(255, 185, 95)
+		bossRow.TextSize = 11
+		bossRow.TextXAlignment = Enum.TextXAlignment.Left
+		bossRow.ZIndex = 10
+		applyFont(bossRow, "SemiBold")
+		bossRow.Parent = statusCard
+
+		local forecastBox = Instance.new("Frame")
+		forecastBox.Name = "ForecastBox"
+		forecastBox.LayoutOrder = 4
+		forecastBox.Size = UDim2.new(1, 0, 0, 0)
+		forecastBox.AutomaticSize = Enum.AutomaticSize.Y
+		forecastBox.BackgroundColor3 = THEME.InputBg
+		forecastBox.BorderSizePixel = 0
+		forecastBox.ZIndex = 9
+		forecastBox.Parent = statusCard
+		addCorner(forecastBox, 8)
+		addStroke(forecastBox, THEME.BorderSoft, 1, 0)
+
+		local fPad = Instance.new("UIPadding")
+		fPad.PaddingTop = UDim.new(0, 6)
+		fPad.PaddingBottom = UDim.new(0, 6)
+		fPad.PaddingLeft = UDim.new(0, 8)
+		fPad.PaddingRight = UDim.new(0, 8)
+		fPad.Parent = forecastBox
+
+		local fLayout = Instance.new("UIListLayout")
+		fLayout.Padding = UDim.new(0, 3)
+		fLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		fLayout.Parent = forecastBox
+
+		local forecastLabels = {}
+		for i = 1, 5 do
+			local fl = Instance.new("TextLabel")
+			fl.Name = "Forecast_" .. tostring(i)
+			fl.LayoutOrder = i
+			fl.Size = UDim2.new(1, 0, 0, 14)
+			fl.BackgroundTransparency = 1
+			fl.Text = string.format("Day %d: Normal", i + 1)
+			fl.TextColor3 = THEME.TextSecondary
+			fl.TextSize = 11
+			fl.TextXAlignment = Enum.TextXAlignment.Left
+			fl.ZIndex = 10
+			applyFont(fl, "Medium")
+			fl.Parent = forecastBox
+			forecastLabels[i] = fl
+		end
+
+		-- การ์ด 2: Auto Extract (Normal)
+		local extractCard = createSectionCard(worldPage, "Auto Extract (Normal)", "Keeps 100% Loot", 2)
+
+		local exitDaySwitch = createSwitchRow(extractCard, "Exit at Target Day", "Auto-votes Extract when target day arrives", state.autoExitByDay, 1, function(v)
+			state.autoExitByDay = v
+			configManager.save()
+		end)
+
+		local stepperRow = Instance.new("Frame")
+		stepperRow.Name = "TargetDayStepper"
+		stepperRow.LayoutOrder = 2
+		stepperRow.Size = UDim2.new(1, 0, 0, 32)
+		stepperRow.BackgroundColor3 = THEME.InputBg
+		stepperRow.BorderSizePixel = 0
+		stepperRow.ZIndex = 9
+		stepperRow.Parent = extractCard
+		addCorner(stepperRow, 8)
+		addStroke(stepperRow, THEME.BorderSoft, 1, 0)
+
+		local stepTitle = Instance.new("TextLabel")
+		stepTitle.Size = UDim2.new(1, -130, 1, 0)
+		stepTitle.Position = UDim2.fromOffset(10, 0)
+		stepTitle.BackgroundTransparency = 1
+		stepTitle.Text = "Target Extract Day"
+		stepTitle.TextColor3 = THEME.TextSecondary
+		stepTitle.TextSize = 12
+		stepTitle.TextXAlignment = Enum.TextXAlignment.Left
+		stepTitle.ZIndex = 10
+		applyFont(stepTitle, "SemiBold")
+		stepTitle.Parent = stepperRow
+
+		local minusBtn = Instance.new("TextButton")
+		minusBtn.Name = "DayMinusBtn"
+		minusBtn.Size = UDim2.fromOffset(28, 24)
+		minusBtn.Position = UDim2.new(1, -118, 0.5, -12)
+		minusBtn.BackgroundColor3 = THEME.ControlBg
+		minusBtn.BorderSizePixel = 0
+		minusBtn.Text = "–"
+		minusBtn.TextColor3 = THEME.TextPrimary
+		minusBtn.TextSize = 14
+		minusBtn.ZIndex = 10
+		applyFont(minusBtn, "Bold")
+		minusBtn.Parent = stepperRow
+		addCorner(minusBtn, 6)
+
+		local dayValLabel = Instance.new("TextLabel")
+		dayValLabel.Name = "TargetDayLabel"
+		dayValLabel.Size = UDim2.fromOffset(54, 24)
+		dayValLabel.Position = UDim2.new(1, -86, 0.5, -12)
+		dayValLabel.BackgroundTransparency = 1
+		dayValLabel.Text = "Day " .. tostring(state.autoExitTargetDay)
+		dayValLabel.TextColor3 = THEME.Accent
+		dayValLabel.TextSize = 12
+		dayValLabel.ZIndex = 10
+		applyFont(dayValLabel, "Bold")
+		dayValLabel.Parent = stepperRow
+
+		local plusBtn = Instance.new("TextButton")
+		plusBtn.Name = "DayPlusBtn"
+		plusBtn.Size = UDim2.fromOffset(28, 24)
+		plusBtn.Position = UDim2.new(1, -32, 0.5, -12)
+		plusBtn.BackgroundColor3 = THEME.ControlBg
+		plusBtn.BorderSizePixel = 0
+		plusBtn.Text = "+"
+		plusBtn.TextColor3 = THEME.TextPrimary
+		plusBtn.TextSize = 14
+		plusBtn.ZIndex = 10
+		applyFont(plusBtn, "Bold")
+		plusBtn.Parent = stepperRow
+		addCorner(plusBtn, 6)
+
+		local function refreshTargetDayLabel()
+			dayValLabel.Text = "Day " .. tostring(math.max(1, math.floor(tonumber(state.autoExitTargetDay) or 5)))
+		end
+
+		table.insert(connections, minusBtn.Activated:Connect(function()
+			state.autoExitTargetDay = math.max(1, (tonumber(state.autoExitTargetDay) or 5) - 1)
+			refreshTargetDayLabel()
+			configManager.save()
+		end))
+		table.insert(connections, plusBtn.Activated:Connect(function()
+			state.autoExitTargetDay = math.min(999, (tonumber(state.autoExitTargetDay) or 5) + 1)
+			refreshTargetDayLabel()
+			configManager.save()
+		end))
+
+		local exitBossSwitch = createSwitchRow(extractCard, "Exit on Boss Spawn", "Triggers when Boss spawns (MaxHP >= 300)", state.autoExitOnBoss, 3, function(v)
+			state.autoExitOnBoss = v
+			configManager.save()
+		end)
+
+		local exitFlySwitch = createSwitchRow(extractCard, "Exit on Flying Ghost", "Triggers on Kahuk / Krasue / FlapAnchor", state.autoExitOnFlyingGhost, 4, function(v)
+			state.autoExitOnFlyingGhost = v
+			configManager.save()
+		end)
+
+		local exitPreBossSwitch = createSwitchRow(extractCard, "Pre-Boss Extract", "Extracts ~45s before Dusk on a Boss day", state.autoExitPreBoss, 5, function(v)
+			state.autoExitPreBoss = v
+			configManager.save()
+		end)
+
+		local exitBloodSwitch = createSwitchRow(extractCard, "Exit on BloodMoon", "Extracts when BloodMoon night is active", state.autoExitOnBloodMoon, 6, function(v)
+			state.autoExitOnBloodMoon = v
+			configManager.save()
+		end)
+
+		local extractStatusLabel = Instance.new("TextLabel")
+		extractStatusLabel.Name = "ExtractStatusLabel"
+		extractStatusLabel.LayoutOrder = 7
+		extractStatusLabel.Size = UDim2.new(1, 0, 0, 18)
+		extractStatusLabel.BackgroundTransparency = 1
+		extractStatusLabel.Text = (currentZone == "Pran") and "Status: Ready" or "Status: Forest Only"
+		extractStatusLabel.TextColor3 = Color3.fromRGB(147, 197, 253)
+		extractStatusLabel.TextSize = 11
+		extractStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+		extractStatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		extractStatusLabel.ZIndex = 10
+		applyFont(extractStatusLabel, "Medium")
+		extractStatusLabel.Parent = extractCard
+
+		table.insert(resetUICallbacks, function()
+			exitDaySwitch.setValue(state.autoExitByDay)
+			refreshTargetDayLabel()
+			exitBossSwitch.setValue(state.autoExitOnBoss)
+			exitFlySwitch.setValue(state.autoExitOnFlyingGhost)
+			exitPreBossSwitch.setValue(state.autoExitPreBoss)
+			exitBloodSwitch.setValue(state.autoExitOnBloodMoon)
+		end)
+
+		local function getVariantColor(variantName)
+			if variantName == "BloodMoon" then
+				return Color3.fromRGB(248, 113, 113)
+			elseif variantName == "SafeNight" then
+				return Color3.fromRGB(94, 224, 140)
+			elseif variantName == "ThickFog" then
+				return Color3.fromRGB(168, 178, 196)
+			elseif variantName == "GoldenMist" or variantName == "Clear" then
+				return Color3.fromRGB(251, 191, 36)
+			end
+			return THEME.TextSecondary
+		end
+
+		-- อัปเดตสถานะโลกและพยากรณ์ทุก 0.5 วินาที
+		task.spawn(function()
+			while isRunning do
+				if dayHeader and dayHeader.Parent then
+					local snap = worldSystem.getSnapshot()
+					if snap.inForest then
+						local phaseStr = snap.isDay and "Day" or "Night"
+						local nextPhase = snap.isDay and "Dusk" or "Dawn"
+						dayHeader.Text = string.format(
+							"Day %d • %s  (%s to %s)",
+							snap.day,
+							phaseStr,
+							worldSystem.formatCountdown(snap.secondsToTransition),
+							nextPhase
+						)
+						local activeVar = snap.isDay and snap.dayVariant or snap.nightVariant
+						variantRow.Text = string.format("Day: %s  •  Night: %s", snap.dayVariant, snap.nightVariant)
+						variantRow.TextColor3 = getVariantColor(activeVar)
+
+						local tonightText = snap.tonightBoss and snap.tonightBoss or "None"
+						local nextText = snap.nextBossDay and string.format("Day %d (%s)", snap.nextBossDay, tostring(snap.nextBossName)) or "None"
+						bossRow.Text = string.format("Tonight: %s  •  Next Boss: %s", tonightText, nextText)
+						bossRow.TextColor3 = snap.tonightBoss and Color3.fromRGB(255, 125, 115) or Color3.fromRGB(255, 195, 100)
+
+						for i, item in ipairs(snap.forecast) do
+							local fl = forecastLabels[i]
+							if fl and fl.Parent then
+								if item.boss then
+									fl.Text = string.format("Day %d: BOSS — %s", item.day, item.boss)
+									fl.TextColor3 = Color3.fromRGB(255, 180, 95)
+								else
+									fl.Text = string.format("Day %d: Normal", item.day)
+									fl.TextColor3 = THEME.TextSecondary
+								end
+							end
+						end
+
+						local es = snap.exitState or {}
+						if es.leaving then
+							extractStatusLabel.Text = string.format("Extracting... (%ds)", math.floor(tonumber(es.countdown) or 0))
+							extractStatusLabel.TextColor3 = THEME.Accent
+						elseif es.voted then
+							extractStatusLabel.Text = string.format("Voted to Extract (%d/%d)", tonumber(es.votes) or 1, tonumber(es.need) or 1)
+							extractStatusLabel.TextColor3 = Color3.fromRGB(110, 225, 245)
+						elseif snap.lastTriggerReason then
+							extractStatusLabel.Text = "Triggered: " .. tostring(snap.lastTriggerReason)
+							extractStatusLabel.TextColor3 = Color3.fromRGB(251, 191, 36)
+						else
+							extractStatusLabel.Text = string.format("Status: Monitoring (Votes %d/%d)", tonumber(es.votes) or 0, tonumber(es.need) or 1)
+							extractStatusLabel.TextColor3 = Color3.fromRGB(147, 197, 253)
+						end
+					else
+						dayHeader.Text = "In Lobby — Enter Forest for live data"
+						variantRow.Text = "Day: --  •  Night: --"
+						variantRow.TextColor3 = THEME.TextMuted
+						bossRow.Text = "Tonight: --  •  Next Boss: Day 5"
+						bossRow.TextColor3 = THEME.TextMuted
+						extractStatusLabel.Text = "Status: Forest Only"
+						extractStatusLabel.TextColor3 = THEME.TextMuted
+					end
+				end
+				task.wait(0.5)
+			end
+		end)
+	end
+	buildWorldTab()
 
 	-- ==========================================
 	-- แท็บ 3: LOBBY (Auto Join Forest + Auto Roll Perk + Codes)
@@ -4940,6 +6521,7 @@ local function buildPranHubUI()
 				{ key = "Rare", text = "Rare+" },
 				{ key = "Epic", text = "Epic+" },
 				{ key = "Legendary", text = "Legend+" },
+				{ key = "Mythical", text = "Mythic" },
 			}
 			local rarityButtons = {}
 
@@ -4961,7 +6543,7 @@ local function buildPranHubUI()
 				local b = Instance.new("TextButton")
 				b.Name = "PerkRarity_" .. (opt.key or "Off")
 				b.LayoutOrder = i
-				b.Size = UDim2.new(0.25, -3, 1, 0)
+				b.Size = UDim2.new(1 / #RARITY_OPTIONS, -3, 1, 0)
 				b.BackgroundColor3 = THEME.InputBg
 				b.BorderSizePixel = 0
 				b.AutoButtonColor = false
@@ -5383,9 +6965,9 @@ local function buildPranHubUI()
 		ensureSelectedWeapon()
 	end))
 
-	-- กดปุ่ม X บนคีย์บอร์ดเพื่อเปิด/ซ่อน UI (สำหรับ PC)
+	-- กดปุ่ม Insert หรือ End บนคีย์บอร์ดเพื่อเปิด/ซ่อน UI (สำหรับ PC)
 	table.insert(connections, UserInputService.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Enum.KeyCode.X then
+		if input.UserInputType == Enum.UserInputType.Keyboard and (input.KeyCode == Enum.KeyCode.Insert or input.KeyCode == Enum.KeyCode.End) then
 			if UserInputService:GetFocusedTextBox() then
 				return
 			end
@@ -5410,3 +6992,5 @@ startMonsterKillAuraLoop()
 startAutoDigChestsLoop()
 gatherAndHeal.startAll()
 startAutoRollPerkLoop()
+survivalTools.startAll()
+worldSystem.startAll()
