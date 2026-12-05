@@ -1,4 +1,5 @@
 local SCRIPT_ID = "SimpleESP_Script"
+local SCRIPT_VERSION = "v1.1"
 local env = (type(getgenv) == "function" and getgenv()) or _G
 
 -- ปิดและล้างการทำงานของรอบเก่าทั้งหมดก่อนหากรันซ้ำ
@@ -153,7 +154,8 @@ local instanceToken = {}
 local state = {
 	activeTab = currentZone, -- เปิดหน้าตามโซนที่อยู่ (Lobby หรือ Pran)
 	enabled = true, -- Monster ESP
-	campfireESP = true, -- Campfire ESP
+	campfireESP = true,
+	npcESP = false, -- Campfire ESP
 	fullbright = false,
 	passObstaclesManual = false,
 	autoHeal = false,
@@ -165,6 +167,7 @@ local state = {
 	autoFireLighting = false,
 	autoPossession = false,
 	antiKnockback = false,
+	autoRejoin = false,
 	autoCook = false,
 	autoCookLoop = true,
 	autoCookCount = 3,
@@ -263,6 +266,7 @@ do
 			perkStopRarity = state.perkStopRarity,
 			enabled = state.enabled == true,
 			campfireESP = state.campfireESP == true,
+			npcESP = state.npcESP == true,
 			fullbright = state.fullbright == true,
 			passObstaclesManual = state.passObstaclesManual == true,
 			autoHeal = state.autoHeal == true,
@@ -274,6 +278,7 @@ do
 			autoFireLighting = state.autoFireLighting == true,
 			autoPossession = state.autoPossession == true,
 			antiKnockback = state.antiKnockback == true,
+			autoRejoin = state.autoRejoin == true,
 			autoCook = state.autoCook == true,
 			autoCookLoop = state.autoCookLoop == true,
 			autoCookCount = math.clamp(math.floor(tonumber(state.autoCookCount) or 3), 1, 99),
@@ -286,6 +291,13 @@ do
 			autoExitPreBoss = state.autoExitPreBoss == true,
 			autoExitOnBloodMoon = state.autoExitOnBloodMoon == true,
 			autoExitOnSecondLife = state.autoExitOnSecondLife == true,
+			autoFarmAnimals = state.autoFarmAnimals == true,
+			autoFarmMonsters = state.autoFarmMonsters == true,
+			autoFarmBosses = state.autoFarmBosses == true,
+			autoDigChests = state.autoDigChests == true,
+			autoChopWood = state.autoChopWood == true,
+			autoMineOre = state.autoMineOre == true,
+			autoRollPerk = state.autoRollPerk == true,
 			autoJoinForest = state.autoJoinForest == true,
 			autoSellMeat = state.autoSellMeat == true,
 			autoBuyAmmo = state.autoBuyAmmo == true,
@@ -333,6 +345,7 @@ do
 
 		if type(data.enabled) == "boolean" then state.enabled = data.enabled end
 		if type(data.campfireESP) == "boolean" then state.campfireESP = data.campfireESP end
+		if type(data.npcESP) == "boolean" then state.npcESP = data.npcESP end
 		if type(data.fullbright) == "boolean" then state.fullbright = data.fullbright end
 		if type(data.passObstaclesManual) == "boolean" then state.passObstaclesManual = data.passObstaclesManual end
 		if type(data.autoHeal) == "boolean" then state.autoHeal = data.autoHeal end
@@ -364,6 +377,7 @@ do
 		if type(data.autoFireLighting) == "boolean" then state.autoFireLighting = data.autoFireLighting end
 		if type(data.autoPossession) == "boolean" then state.autoPossession = data.autoPossession end
 		if type(data.antiKnockback) == "boolean" then state.antiKnockback = data.antiKnockback end
+		if type(data.autoRejoin) == "boolean" then state.autoRejoin = data.autoRejoin end
 		if type(data.autoCook) == "boolean" then state.autoCook = data.autoCook end
 		if type(data.autoCookLoop) == "boolean" then state.autoCookLoop = data.autoCookLoop end
 		if tonumber(data.autoCookCount) then
@@ -387,6 +401,13 @@ do
 		if type(data.autoExitPreBoss) == "boolean" then state.autoExitPreBoss = data.autoExitPreBoss end
 		if type(data.autoExitOnBloodMoon) == "boolean" then state.autoExitOnBloodMoon = data.autoExitOnBloodMoon end
 		if type(data.autoExitOnSecondLife) == "boolean" then state.autoExitOnSecondLife = data.autoExitOnSecondLife end
+		if type(data.autoFarmAnimals) == "boolean" then state.autoFarmAnimals = data.autoFarmAnimals end
+		if type(data.autoFarmMonsters) == "boolean" then state.autoFarmMonsters = data.autoFarmMonsters end
+		if type(data.autoFarmBosses) == "boolean" then state.autoFarmBosses = data.autoFarmBosses end
+		if type(data.autoDigChests) == "boolean" then state.autoDigChests = data.autoDigChests end
+		if type(data.autoChopWood) == "boolean" then state.autoChopWood = data.autoChopWood end
+		if type(data.autoMineOre) == "boolean" then state.autoMineOre = data.autoMineOre end
+		if type(data.autoRollPerk) == "boolean" then state.autoRollPerk = data.autoRollPerk end
 		if type(data.autoNightMonsters) == "boolean" then state.autoNightMonsters = data.autoNightMonsters end
 		if type(data.selectedDifficulty) == "string" and VALID_DIFFS[data.selectedDifficulty] then
 			state.selectedDifficulty = data.selectedDifficulty
@@ -448,6 +469,7 @@ do
 	function configManager.reset()
 		state.enabled = true
 		state.campfireESP = true
+		state.npcESP = false
 		state.fullbright = false
 		state.passObstaclesManual = false
 		state.autoHeal = false
@@ -459,6 +481,7 @@ do
 		state.autoFireLighting = false
 		state.autoPossession = false
 		state.antiKnockback = false
+		state.autoRejoin = false
 		state.autoCook = false
 		state.autoCookLoop = true
 		state.autoCookCount = 3
@@ -471,6 +494,13 @@ do
 		state.autoExitPreBoss = false
 		state.autoExitOnBloodMoon = false
 		state.autoExitOnSecondLife = false
+		state.autoFarmAnimals = false
+		state.autoFarmMonsters = false
+		state.autoFarmBosses = false
+		state.autoDigChests = false
+		state.autoChopWood = false
+		state.autoMineOre = false
+		state.autoRollPerk = false
 		state.autoNightMonsters = false
 		state.autoJoinForest = false
 		state.autoSellMeat = false
@@ -559,8 +589,13 @@ local function clearObstacleConns()
 end
 
 local function shouldPassObstacles()
-	return state.passObstaclesManual
-		or state.autoFarmAnimals
+	if state.passObstaclesManual then
+		return true
+	end
+	if currentZone ~= "Pran" then
+		return false
+	end
+	return state.autoFarmAnimals
 		or state.autoFarmMonsters
 		or state.autoFarmBosses
 		or state.autoDigChests
@@ -1271,6 +1306,265 @@ do
 			markerGui:Destroy()
 		end
 		markerGui = nil
+	end
+end
+
+-- ==========================================
+-- ระบบ NPC ESP (พระธุดงค์ / พ่อค้าเร่ / NPC ที่เกิดในแมพ)
+-- ==========================================
+local npcEsp = {}
+do
+	local trackedNpcs = {} -- [Model] = { highlight, billboard, label, part, name, color }
+	local NPC_TAGS = {
+		{ tag = "WanderingMonk", label = "Monk (พระ)", color = Color3.fromRGB(251, 191, 36) },
+		{ tag = "WanderingMerchant", label = "Wandering Merchant", color = Color3.fromRGB(56, 189, 248) },
+		{ tag = "MerchantNPC", label = "Merchant", color = Color3.fromRGB(56, 189, 248) },
+		{ tag = "Merchant", label = "Merchant", color = Color3.fromRGB(56, 189, 248) },
+		{ tag = "ShopNPC", label = "Shop NPC", color = Color3.fromRGB(56, 189, 248) },
+		{ tag = "EnhanceNPC", label = "Enhance NPC", color = Color3.fromRGB(192, 132, 252) },
+		{ tag = "PerkNPC", label = "Perk NPC", color = Color3.fromRGB(244, 114, 182) },
+		{ tag = "DuoSkillNPC", label = "Duo Skill NPC", color = Color3.fromRGB(52, 211, 153) },
+	}
+	local SKIP_FOLDERS = { Ghosts = true, Animals = true, Beasts = true }
+
+	local function getNpcRootPart(inst)
+		if not inst then return nil end
+		if inst:IsA("BasePart") then return inst end
+		if inst:IsA("Model") then
+			return inst:FindFirstChild("Head")
+				or inst:FindFirstChild("HumanoidRootPart")
+				or inst.PrimaryPart
+				or inst:FindFirstChildWhichIsA("BasePart")
+		end
+		return nil
+	end
+
+	local function isExcludedModel(model)
+		if not model or not model.Parent or not model:IsA("Model") then
+			return true
+		end
+		if Players:GetPlayerFromCharacter(model) then
+			return true
+		end
+		local lower = string.lower(model.Name)
+		if lower == "viewmodel" or string.find(lower, "preta", 1, true) or string.find(lower, "saming", 1, true) then
+			return true
+		end
+		local p = model.Parent
+		while p and p ~= workspace do
+			if SKIP_FOLDERS[p.Name] or Players:GetPlayerFromCharacter(p) then
+				return true
+			end
+			p = p.Parent
+		end
+		return false
+	end
+
+	local function classifyNpcModel(model)
+		if isExcludedModel(model) then
+			return nil, nil
+		end
+		for _, def in ipairs(NPC_TAGS) do
+			if CollectionService:HasTag(model, def.tag) then
+				return def.label, def.color
+			end
+		end
+		if model:GetAttribute("MonkName") then
+			return "Monk (พระ)", Color3.fromRGB(251, 191, 36)
+		end
+		local lower = string.lower(model.Name)
+		if string.find(lower, "monk", 1, true) then
+			return "Monk (พระ)", Color3.fromRGB(251, 191, 36)
+		elseif string.find(lower, "merchant", 1, true) or string.find(lower, "trader", 1, true) or string.find(lower, "mr.game", 1, true) or string.find(lower, "shopkeeper", 1, true) then
+			return "Merchant", Color3.fromRGB(56, 189, 248)
+		end
+		-- เช็ก ProximityPrompt เฉพาะของ NPC (ไม่นับ RevivePrompt / DragCorpsePrompt ของศพผู้เล่น)
+		local hasHum = (model:FindFirstChildOfClass("Humanoid") ~= nil)
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("ProximityPrompt") then
+				local pn = string.lower(d.Name)
+				if pn == "monkprompt" then
+					return "Monk (พระ)", Color3.fromRGB(251, 191, 36)
+				elseif string.find(pn, "merchant", 1, true) or string.find(pn, "shop", 1, true) then
+					return "Merchant", Color3.fromRGB(56, 189, 248)
+				elseif hasHum and pn ~= "reviveprompt" and pn ~= "dragcorpseprompt" and not string.find(pn, "dig", 1, true) and not string.find(pn, "roast", 1, true) then
+					local cleanName = (model.Name:gsub("_%d+$", ""))
+					return (cleanName ~= "" and cleanName or "NPC"), Color3.fromRGB(56, 189, 248)
+				end
+			end
+		end
+		return nil, nil
+	end
+
+	local function removeNpc(model)
+		local entry = trackedNpcs[model]
+		if not entry then return end
+		trackedNpcs[model] = nil
+		if entry.highlight and entry.highlight.Parent then
+			pcall(function() entry.highlight:Destroy() end)
+		end
+		if entry.billboard and entry.billboard.Parent then
+			pcall(function() entry.billboard:Destroy() end)
+		end
+	end
+
+	local function trackNpc(inst, forcedLabel, forcedColor)
+		if not inst or not inst.Parent then return end
+		local model = inst:IsA("Model") and inst or inst:FindFirstAncestorOfClass("Model") or inst
+		if trackedNpcs[model] then return end
+		local root = getNpcRootPart(model)
+		if not root then return end
+
+		local label, color = forcedLabel, forcedColor
+		if not label then
+			label, color = classifyNpcModel(model)
+		end
+		if not label then return end
+		color = color or Color3.fromRGB(56, 189, 248)
+
+		local hl = Instance.new("Highlight")
+		hl.Name = "PranHub_NpcHL"
+		hl.FillColor = color
+		hl.OutlineColor = Color3.new(1, 1, 1)
+		hl.FillTransparency = 0.55
+		hl.OutlineTransparency = 0
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		hl.Enabled = (state.npcESP == true)
+		hl.Adornee = model
+		hl.Parent = model
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "PranHub_NpcBB"
+		bb.Adornee = root
+		bb.Size = UDim2.fromOffset(170, 26)
+		bb.StudsOffset = Vector3.new(0, 3.6, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = 0
+		bb.Enabled = (state.npcESP == true)
+		bb.Parent = root
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 13
+		lbl.TextColor3 = color
+		lbl.TextStrokeTransparency = 0.25
+		lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
+		lbl.Text = label
+		lbl.Parent = bb
+
+		trackedNpcs[model] = {
+			highlight = hl,
+			billboard = bb,
+			label = lbl,
+			part = root,
+			name = label,
+			color = color,
+		}
+	end
+
+	function npcEsp.scanAll()
+		for _, def in ipairs(NPC_TAGS) do
+			for _, inst in ipairs(CollectionService:GetTagged(def.tag)) do
+				trackNpc(inst, def.label, def.color)
+			end
+		end
+		for _, child in ipairs(workspace:GetChildren()) do
+			if child:IsA("Model") and not trackedNpcs[child] then
+				local lbl, col = classifyNpcModel(child)
+				if lbl then
+					trackNpc(child, lbl, col)
+				end
+			end
+		end
+		local mf = workspace:FindFirstChild("Map_Forest")
+		if mf then
+			for _, child in ipairs(mf:GetChildren()) do
+				if child:IsA("Model") and not trackedNpcs[child] then
+					local lbl, col = classifyNpcModel(child)
+					if lbl then
+						trackNpc(child, lbl, col)
+					end
+				end
+			end
+		end
+	end
+
+	function npcEsp.refreshVisibility()
+		local show = (state.npcESP == true)
+		if show then
+			npcEsp.scanAll()
+		end
+		for model, entry in pairs(trackedNpcs) do
+			if not model.Parent or not entry.part or not entry.part.Parent then
+				removeNpc(model)
+			else
+				if entry.highlight then entry.highlight.Enabled = show end
+				if entry.billboard then entry.billboard.Enabled = show end
+			end
+		end
+	end
+
+	function npcEsp.start()
+		for _, def in ipairs(NPC_TAGS) do
+			table.insert(connections, CollectionService:GetInstanceAddedSignal(def.tag):Connect(function(inst)
+				if isRunning then
+					task.defer(trackNpc, inst, def.label, def.color)
+				end
+			end))
+			table.insert(connections, CollectionService:GetInstanceRemovedSignal(def.tag):Connect(function(inst)
+				local m = inst:IsA("Model") and inst or inst:FindFirstAncestorOfClass("Model") or inst
+				removeNpc(m)
+			end))
+		end
+
+		npcEsp.scanAll()
+
+		task.spawn(function()
+			local lastScan = os.clock()
+			while isRunning do
+				if state.npcESP then
+					local now = os.clock()
+					if now - lastScan >= 1.5 then
+						lastScan = now
+						npcEsp.scanAll()
+					end
+					local char = localPlayer.Character
+					local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+					local myPos = myRoot and myRoot.Position
+					for model, entry in pairs(trackedNpcs) do
+						if not model.Parent or not entry.part or not entry.part.Parent then
+							removeNpc(model)
+						else
+							if entry.highlight and not entry.highlight.Enabled then
+								entry.highlight.Enabled = true
+							end
+							if entry.billboard and not entry.billboard.Enabled then
+								entry.billboard.Enabled = true
+							end
+							if myPos and entry.label then
+								local dist = math.floor((entry.part.Position - myPos).Magnitude)
+								entry.label.Text = string.format("%s [%dm]", entry.name, dist)
+							end
+						end
+					end
+					task.wait(0.25)
+				else
+					task.wait(0.6)
+				end
+			end
+		end)
+	end
+
+	function npcEsp.cleanup()
+		local keys = {}
+		for model in pairs(trackedNpcs) do
+			table.insert(keys, model)
+		end
+		for _, model in ipairs(keys) do
+			removeNpc(model)
+		end
 	end
 end
 
@@ -2614,9 +2908,9 @@ local function startAutoFarmAnimalsLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if not state.autoFarmAnimals then
+			if currentZone ~= "Pran" or not state.autoFarmAnimals then
 				farmBusy.animal = false
-				task.wait(0.2)
+				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
 			end
 
@@ -2914,9 +3208,9 @@ local function startAutoFarmMonstersLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if not state.autoFarmMonsters then
+			if currentZone ~= "Pran" or not state.autoFarmMonsters then
 				farmBusy.monster = false
-				task.wait(0.2)
+				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
 			end
 
@@ -3148,9 +3442,9 @@ local function startAutoFarmBossesLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if not state.autoFarmBosses then
+			if currentZone ~= "Pran" or not state.autoFarmBosses then
 				bossFarmEngaged = false
-				task.wait(0.2)
+				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
 			end
 
@@ -3753,11 +4047,11 @@ local function startAutoDigChestsLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if not state.autoDigChests then
+			if currentZone ~= "Pran" or not state.autoDigChests then
 				farmBusy.dig = false
 				activeDigTarget = nil
 				activeDigPos = nil
-				task.wait(0.2)
+				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
 			end
 
@@ -4467,9 +4761,9 @@ local function startAutoRollPerkLoop()
 		local totalRolled = 0
 
 		while isRunning do
-			if not state.autoRollPerk then
+			if currentZone ~= "Lobby" or not state.autoRollPerk then
 				totalRolled = 0
-				task.wait(0.2)
+				task.wait(currentZone ~= "Lobby" and 1 or 0.2)
 				continue
 			end
 
@@ -4987,9 +5281,9 @@ do
 
 		task.spawn(function()
 			while isRunning do
-				if not isActive() then
+				if currentZone ~= "Pran" or not isActive() then
 					if not isOre then farmBusy.chop = false end
-					task.wait(0.2)
+					task.wait(currentZone ~= "Pran" and 1 or 0.2)
 					continue
 				end
 
@@ -5277,28 +5571,52 @@ do
 		runGatherLoop("Wood")
 		runGatherLoop("Ore")
 
-		-- ลูป Auto Heal (ใช้ BandageSelfHeal อัตโนมัติเมื่อเลือดลด <= 75% และมี Bandage)
+		-- ลูป Auto Heal (ใช้ BandageSelfHeal อัตโนมัติเมื่อเลือด <= 60% และรอให้ผล Bandage 10 วิจบก่อน ไม่สแปม)
 		task.spawn(function()
-			local lastHealFire = 0
+			local healGuardUntil = 0
+			local lastChar = nil
+			local sawServerHealActive = false
 			while isRunning do
-				if state.autoHeal then
+				if currentZone == "Pran" and state.autoHeal then
 					local char = localPlayer.Character
+					if char ~= lastChar then
+						lastChar = char
+						healGuardUntil = 0
+						sawServerHealActive = false
+					end
 					local hum = char and char:FindFirstChildOfClass("Humanoid")
 					local bandages = tonumber(localPlayer:GetAttribute("Bandage_Count")) or 0
-					if hum and hum.Health > 0 and hum.MaxHealth > 0 and hum.Health <= hum.MaxHealth * 0.75 and bandages > 0 then
+					if hum and hum.Health > 0 and hum.MaxHealth > 0 and (hum.Health / hum.MaxHealth) <= 0.60 and bandages > 0 then
 						local healEnd = tonumber(localPlayer:GetAttribute("BandageHealEnd")) or 0
 						local nowServer = workspace:GetServerTimeNow()
-						if nowServer >= healEnd and (os.clock() - lastHealFire) >= 1.2 then
+						local nowClock = os.clock()
+
+						if healEnd > nowServer then
+							sawServerHealActive = true
+						elseif sawServerHealActive and nowServer >= healEnd + 0.2 then
+							sawServerHealActive = false
+						end
+
+						local serverHealDone = (healEnd <= 0) or (nowServer >= healEnd + 0.2)
+						local localGuardDone = (nowClock >= healGuardUntil)
+
+						if serverHealDone and localGuardDone then
 							local systems = ReplicatedStorage:FindFirstChild("Systems")
 							local items = systems and systems:FindFirstChild("Items")
 							local healRemote = items and items:FindFirstChild("BandageSelfHeal")
 							if healRemote then
-								lastHealFire = os.clock()
-								pcall(function()
+								local ok = pcall(function()
 									healRemote:FireServer()
 								end)
+								if ok then
+									healGuardUntil = os.clock() + 10.5
+									sawServerHealActive = false
+								end
 							end
 						end
+					elseif not hum or hum.Health <= 0 then
+						healGuardUntil = 0
+						sawServerHealActive = false
 					end
 				end
 				task.wait(0.25)
@@ -6351,6 +6669,168 @@ do
 end
 
 -- ==========================================
+-- ระบบ Anti-AFK + Auto Rejoin / Rejoin Forest (via Lobby)
+-- ==========================================
+local antiAfkRejoin = {}
+do
+	local TeleportService = game:GetService("TeleportService")
+	local GuiService = game:GetService("GuiService")
+	local VirtualUser = nil
+	local CoreGui = nil
+	pcall(function()
+		VirtualUser = game:GetService("VirtualUser")
+	end)
+	pcall(function()
+		CoreGui = game:GetService("CoreGui")
+	end)
+
+	local isTeleporting = false
+
+	local function tryQueueReload()
+		local queueFn = (type(queue_on_teleport) == "function" and queue_on_teleport)
+			or (type(syn) == "table" and type(syn.queue_on_teleport) == "function" and syn.queue_on_teleport)
+			or (type(queueonteleport) == "function" and queueonteleport)
+			or nil
+		if not queueFn then
+			return
+		end
+		local code = nil
+		if type(env.PranHub_ReloadCode) == "string" and #env.PranHub_ReloadCode > 0 then
+			code = env.PranHub_ReloadCode
+		elseif type(readfile) == "function" then
+			local candidates = {
+				"PranHub/loader.lua",
+				"PranHub/loader.luau",
+				"PranHub/main.lua",
+				"PranHub/main.luau",
+			}
+			for _, path in ipairs(candidates) do
+				local okExists, exists = true, true
+				if type(isfile) == "function" then
+					okExists, exists = pcall(isfile, path)
+				end
+				if okExists and exists then
+					local okRead, content = pcall(readfile, path)
+					if okRead and type(content) == "string" and #content > 0 then
+						code = content
+						break
+					end
+				end
+			end
+		end
+		if type(code) == "string" and #code > 0 then
+			pcall(queueFn, code)
+		end
+	end
+
+	function antiAfkRejoin.rejoinToLobby(reason, statusCallback)
+		if isTeleporting then
+			return false
+		end
+		isTeleporting = true
+		pcall(configManager.save)
+		pcall(tryQueueReload)
+
+		if type(statusCallback) == "function" then
+			pcall(statusCallback, "Teleporting to Lobby...", Color3.fromRGB(245, 205, 110))
+		end
+
+		local ok, err = pcall(function()
+			TeleportService:Teleport(LOBBY_PLACE_ID, localPlayer)
+		end)
+		if not ok then
+			isTeleporting = false
+			if type(statusCallback) == "function" then
+				pcall(statusCallback, "Rejoin failed: " .. tostring(err), Color3.fromRGB(245, 130, 125))
+			end
+			return false
+		end
+
+		task.delay(8, function()
+			isTeleporting = false
+		end)
+		return true
+	end
+
+	function antiAfkRejoin.start()
+		-- 1. Anti-AFK ทำงานอัตโนมัติเบื้องหลังตลอดเวลาที่รันสคริปต์ (กันโดนเตะ 20 นาที)
+		pcall(function()
+			local idledConn = localPlayer.Idled:Connect(function()
+				if not isRunning then
+					return
+				end
+				pcall(function()
+					local vu = VirtualUser or game:GetService("VirtualUser")
+					VirtualUser = vu
+					vu:CaptureController()
+					vu:ClickButton2(Vector2.new())
+				end)
+			end)
+			table.insert(connections, idledConn)
+		end)
+
+		-- 2. Auto Rejoin เมื่อเกิด Error/Disconnect ผ่าน GuiService.ErrorMessageChanged
+		pcall(function()
+			local errConn = GuiService.ErrorMessageChanged:Connect(function()
+				if not isRunning or not state.autoRejoin then
+					return
+				end
+				local okMsg, msg = pcall(function()
+					return GuiService:GetErrorMessage()
+				end)
+				if okMsg and type(msg) == "string" and msg ~= "" then
+					task.delay(0.5, function()
+						if isRunning and state.autoRejoin then
+							antiAfkRejoin.rejoinToLobby("GuiError")
+						end
+					end)
+				end
+			end)
+			table.insert(connections, errConn)
+		end)
+
+		-- 3. Auto Rejoin เมื่อมีหน้าต่าง Kick/ErrorPrompt บน CoreGui.RobloxPromptGui.promptOverlay
+		pcall(function()
+			local promptGui = CoreGui and CoreGui:FindFirstChild("RobloxPromptGui")
+			local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
+			if overlay then
+				local promptConn = overlay.ChildAdded:Connect(function(child)
+					if not isRunning or not state.autoRejoin then
+						return
+					end
+					if child and (child.Name == "ErrorPrompt" or string.find(string.lower(tostring(child.Name)), "error", 1, true)) then
+						task.delay(0.5, function()
+							if isRunning and state.autoRejoin then
+								antiAfkRejoin.rejoinToLobby("ErrorPrompt")
+							end
+						end)
+					end
+				end)
+				table.insert(connections, promptConn)
+			end
+		end)
+
+		-- 4. ลอง Teleport ใหม่หาก Teleport ล้มเหลวขณะเปิด Auto Rejoin
+		pcall(function()
+			local failConn = TeleportService.TeleportInitFailed:Connect(function(player)
+				if player ~= localPlayer then
+					return
+				end
+				isTeleporting = false
+				if isRunning and state.autoRejoin then
+					task.delay(3, function()
+						if isRunning and state.autoRejoin then
+							antiAfkRejoin.rejoinToLobby("RetryTeleport")
+						end
+					end)
+				end
+			end)
+			table.insert(connections, failConn)
+		end)
+	end
+end
+
+-- ==========================================
 -- ฟังก์ชันปิดการทำงานและล้างทรัพยากรทั้งหมด
 -- ==========================================
 local function cleanup()
@@ -6373,6 +6853,7 @@ local function cleanup()
 	state.autoFireLighting = false
 	state.autoPossession = false
 	state.antiKnockback = false
+	state.autoRejoin = false
 	state.autoCook = false
 	state.autoExitByDay = false
 	state.autoExitOnBoss = false
@@ -6402,6 +6883,7 @@ local function cleanup()
 		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_AuraRing")
 	end)
 	campfireMarkers.cleanup()
+	npcEsp.cleanup()
 
 	for _, conn in ipairs(connections) do
 		if typeof(conn) == "RBXScriptConnection" and conn.Connected then
@@ -6904,7 +7386,7 @@ local function buildPranHubUI()
 	brandTitle.Size = UDim2.new(1, -46, 0, 16)
 	brandTitle.Position = UDim2.fromOffset(44, 10)
 	brandTitle.BackgroundTransparency = 1
-	brandTitle.Text = "PRAN"
+	brandTitle.Text = "PRAN " .. SCRIPT_VERSION
 	brandTitle.TextColor3 = THEME.TextPrimary
 	brandTitle.TextSize = 14
 	brandTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -7462,7 +7944,7 @@ local function buildPranHubUI()
 	-- ตัวควบคุมโหมด Auto Farm ทั้ง 6 โหมดร่วมกัน (เปิดได้ทีละ 1 โหมด + เปิด Pass Trees/Rocks อัตโนมัติ)
 	local farmSwitches = {}
 
-	local function setActiveFarmMode(modeName, enabled)
+	local function setActiveFarmMode(modeName, enabled, skipSave)
 		-- เปิดทุกโหมดได้อิสระไม่ทับกัน (ลำดับความสำคัญ: Kill Aura -> Boss -> Monsters -> Animals -> Dig -> Chop -> Mine)
 		if modeName == "Animals" then
 			state.autoFarmAnimals = enabled
@@ -7497,7 +7979,22 @@ local function buildPranHubUI()
 			stopAutoFarmMovement()
 			if setPranStatus then setPranStatus("Idle", THEME.TextSecondary) end
 		end
+
+		if not skipSave then
+			configManager.save()
+		end
 	end
+
+	table.insert(resetUICallbacks, function()
+		if farmSwitches.Animals then farmSwitches.Animals.setValue(state.autoFarmAnimals) end
+		if farmSwitches.Monsters then farmSwitches.Monsters.setValue(state.autoFarmMonsters) end
+		if farmSwitches.Bosses then farmSwitches.Bosses.setValue(state.autoFarmBosses) end
+		if farmSwitches.Dig then farmSwitches.Dig.setValue(state.autoDigChests) end
+		if farmSwitches.Chop then farmSwitches.Chop.setValue(state.autoChopWood) end
+		if farmSwitches.Mine then farmSwitches.Mine.setValue(state.autoMineOre) end
+		syncPassObstacles()
+		refreshActivityIndicators()
+	end)
 
 	stopAllFarmModesUI = function()
 		if farmSwitches.Animals then farmSwitches.Animals.setValue(false) end
@@ -8232,8 +8729,8 @@ local function buildPranHubUI()
 										THEME.TextSecondary
 									)
 								elseif state.autoFarmMonsters or state.autoFarmBosses then
-									setActiveFarmMode("Monsters", false)
-									setActiveFarmMode("Bosses", false)
+									setActiveFarmMode("Monsters", false, true)
+									setActiveFarmMode("Bosses", false, true)
 									nightMonstersSwitch.setSubtitle("Dawn • Stopped Monsters & Boss", THEME.TextSecondary)
 								end
 								lastKnownIsDay = true
@@ -8619,6 +9116,12 @@ local function buildPranHubUI()
 			configManager.save()
 		end)
 
+		local npcSwitch = createSwitchRow(espCard, "NPC ESP", "Highlights Wandering Monk, Merchant & Map NPCs", state.npcESP, 3, function(v)
+			state.npcESP = v
+			npcEsp.refreshVisibility()
+			configManager.save()
+		end)
+
 		local worldCard = createSectionCard(visualsPage, "World & Survival", nil, 2)
 
 		local fbSwitch = createSwitchRow(worldCard, "Fullbright", "Clear vision day & night (no flicker)", state.fullbright, 1, function(v)
@@ -8642,7 +9145,7 @@ local function buildPranHubUI()
 		local healSwitch = createSwitchRow(
 			worldCard,
 			"Auto Heal",
-			string.format("Bandage: %d • Uses automatically at <= 75%% HP", initBandages),
+			string.format("Bandage: %d • Uses automatically at <= 60%% HP", initBandages),
 			state.autoHeal,
 			3,
 			function(v)
@@ -8655,7 +9158,7 @@ local function buildPranHubUI()
 			if not isRunning then return end
 			local cnt = tonumber(localPlayer:GetAttribute("Bandage_Count")) or 0
 			healSwitch.setSubtitle(
-				string.format("Bandage: %d • Uses automatically at <= 75%% HP", cnt),
+				string.format("Bandage: %d • Uses automatically at <= 60%% HP", cnt),
 				cnt > 0 and THEME.TextSecondary or Color3.fromRGB(245, 145, 130)
 			)
 		end))
@@ -8670,8 +9173,13 @@ local function buildPranHubUI()
 			configManager.save()
 		end)
 
+		local autoRejoinSwitch = createSwitchRow(worldCard, "Auto Rejoin (Lobby -> Forest)", "Auto-teleports to Lobby on kick/error prompt", state.autoRejoin, 6, function(v)
+			state.autoRejoin = v
+			configManager.save()
+		end)
+
 		-- การ์ด 3: ระบบเซฟและรีเซ็ตตั้งค่า (Auto-Save Config)
-		local cfgCard = createSectionCard(visualsPage, "Config & Save", configManager.canSave and "Auto-Save ON" or "Unsupported", 3)
+		local cfgCard = createSectionCard(visualsPage, "Config & Save", configManager.canSave and ("Auto-Save • " .. SCRIPT_VERSION) or ("No Save • " .. SCRIPT_VERSION), 3)
 
 		local cfgStatus = Instance.new("TextLabel")
 		cfgStatus.Name = "ConfigStatusLabel"
@@ -8737,13 +9245,16 @@ local function buildPranHubUI()
 			configManager.reset()
 			monsterSwitch.setValue(state.enabled)
 			campfireSwitch.setValue(state.campfireESP)
+			npcSwitch.setValue(state.npcESP)
 			fbSwitch.setValue(state.fullbright)
 			passSwitch.setValue(state.passObstaclesManual)
 			healSwitch.setValue(state.autoHeal)
 			possessSwitch.setValue(state.autoPossession)
 			antiKBSwitch.setValue(state.antiKnockback)
+			autoRejoinSwitch.setValue(state.autoRejoin)
 			updateAllMonsterESPVisibility()
 			updateAllCampfireESPVisibility()
+			npcEsp.refreshVisibility()
 			restoreLighting()
 			syncPassObstacles()
 			togglePill.Position = UDim2.fromOffset(16, 56)
@@ -9384,6 +9895,25 @@ local function buildPranHubUI()
 			end
 		end
 
+		local rejoinForestBtn = Instance.new("TextButton")
+		rejoinForestBtn.Name = "RejoinForestBtn"
+		rejoinForestBtn.LayoutOrder = 4
+		rejoinForestBtn.Size = UDim2.new(1, 0, 0, 32)
+		rejoinForestBtn.BackgroundColor3 = THEME.AccentDark
+		rejoinForestBtn.BorderSizePixel = 0
+		rejoinForestBtn.Text = "Rejoin Forest (via Lobby)"
+		rejoinForestBtn.TextColor3 = THEME.TextPrimary
+		rejoinForestBtn.TextSize = 12
+		rejoinForestBtn.ZIndex = 10
+		applyFont(rejoinForestBtn, "Bold")
+		rejoinForestBtn.Parent = joinCard
+		addCorner(rejoinForestBtn, 8)
+		addStroke(rejoinForestBtn, THEME.Accent, 1, 0.45)
+
+		table.insert(connections, rejoinForestBtn.Activated:Connect(function()
+			antiAfkRejoin.rejoinToLobby("Manual", setForestStatus)
+		end))
+
 		-- การ์ด 2: Lobby Shop Automation (Auto ขายเนื้อสัตว์ + Auto ซื้อกระสุน)
 		do
 			local shopCard = createSectionCard(lobbyPage, "Shop Automation", "Lobby Only", 2)
@@ -9688,6 +10218,7 @@ local function buildPranHubUI()
 			1,
 			function(v)
 				state.autoRollPerk = v
+				configManager.save()
 				if not v and setPerkStatus then
 					setPerkStatus("Stopped | Soul: " .. tostring(getSoulOrbs()), THEME.TextSecondary)
 				end
@@ -9942,6 +10473,7 @@ local function buildPranHubUI()
 			end
 
 			table.insert(resetUICallbacks, function()
+				perkSwitch.setValue(state.autoRollPerk)
 				refreshRarityButtons()
 				refreshPerkPickUI()
 			end)
@@ -10239,11 +10771,13 @@ buildPranHubUI()
 if state.fullbright then
 	applyFullbright()
 end
-if state.passObstaclesManual then
+if shouldPassObstacles() then
 	syncPassObstacles()
 end
 
 -- เริ่มลูปการทำงานพื้นหลังทั้งหมด
+antiAfkRejoin.start()
+npcEsp.start()
 startAutoFarmAnimalsLoop()
 startAutoFarmMonstersLoop()
 startAutoFarmBossesLoop()
