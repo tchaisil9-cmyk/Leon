@@ -150,6 +150,7 @@ local killAuraEngaged = false
 local bossFarmEngaged = false
 local farmBusy = { monster = false, animal = false, dig = false, chop = false }
 local autoEatEngaged = false
+local sleepSystem = { isBusy = false }
 local instanceToken = {}
 local state = {
 	activeTab = currentZone, -- เปิดหน้าตามโซนที่อยู่ (Lobby หรือ Pran)
@@ -180,6 +181,9 @@ local state = {
 	autoExitPreBoss = false,
 	autoExitOnBloodMoon = false,
 	autoExitOnSecondLife = false,
+	autoSleepAtNight = false,
+	autoClimbDownDawn = true,
+	autoSnipeTreehouse = false,
 	autoFarmAnimals = false,
 	autoFarmMonsters = false,
 	autoFarmBosses = false,
@@ -199,6 +203,7 @@ local state = {
 	selectedMeleeWeapon = nil,
 	selectedGunWeapon = nil,
 	animalWeaponMode = "Auto", -- "Melee" | "Gun" | "Auto"
+	mineOreMode = "Normal", -- "Normal" | "Center"
 	selectAllAnimals = true,
 	selectedAnimals = {}, -- [SpeciesName] = true
 	pillPos = nil, -- { x = number, y = number }
@@ -291,6 +296,9 @@ do
 			autoExitPreBoss = state.autoExitPreBoss == true,
 			autoExitOnBloodMoon = state.autoExitOnBloodMoon == true,
 			autoExitOnSecondLife = state.autoExitOnSecondLife == true,
+			autoSleepAtNight = state.autoSleepAtNight == true,
+			autoClimbDownDawn = state.autoClimbDownDawn == true,
+			autoSnipeTreehouse = state.autoSnipeTreehouse == true,
 			autoFarmAnimals = state.autoFarmAnimals == true,
 			autoFarmMonsters = state.autoFarmMonsters == true,
 			autoFarmBosses = state.autoFarmBosses == true,
@@ -309,6 +317,7 @@ do
 			selectedMeleeWeapon = (type(state.selectedMeleeWeapon) == "string") and state.selectedMeleeWeapon or nil,
 			selectedGunWeapon = (type(state.selectedGunWeapon) == "string") and state.selectedGunWeapon or nil,
 			animalWeaponMode = (state.animalWeaponMode == "Melee" or state.animalWeaponMode == "Gun" or state.animalWeaponMode == "Auto") and state.animalWeaponMode or "Auto",
+			mineOreMode = (state.mineOreMode == "Center") and "Center" or "Normal",
 			autoNightMonsters = state.autoNightMonsters == true,
 			selectAllAnimals = state.selectAllAnimals == true,
 			selectedAnimals = animalList,
@@ -401,6 +410,9 @@ do
 		if type(data.autoExitPreBoss) == "boolean" then state.autoExitPreBoss = data.autoExitPreBoss end
 		if type(data.autoExitOnBloodMoon) == "boolean" then state.autoExitOnBloodMoon = data.autoExitOnBloodMoon end
 		if type(data.autoExitOnSecondLife) == "boolean" then state.autoExitOnSecondLife = data.autoExitOnSecondLife end
+		if type(data.autoSleepAtNight) == "boolean" then state.autoSleepAtNight = data.autoSleepAtNight end
+		if type(data.autoClimbDownDawn) == "boolean" then state.autoClimbDownDawn = data.autoClimbDownDawn end
+		if type(data.autoSnipeTreehouse) == "boolean" then state.autoSnipeTreehouse = data.autoSnipeTreehouse end
 		if type(data.autoFarmAnimals) == "boolean" then state.autoFarmAnimals = data.autoFarmAnimals end
 		if type(data.autoFarmMonsters) == "boolean" then state.autoFarmMonsters = data.autoFarmMonsters end
 		if type(data.autoFarmBosses) == "boolean" then state.autoFarmBosses = data.autoFarmBosses end
@@ -420,6 +432,9 @@ do
 		end
 		if data.animalWeaponMode == "Melee" or data.animalWeaponMode == "Gun" or data.animalWeaponMode == "Auto" then
 			state.animalWeaponMode = data.animalWeaponMode
+		end
+		if data.mineOreMode == "Normal" or data.mineOreMode == "Center" then
+			state.mineOreMode = data.mineOreMode
 		end
 		if type(data.selectedWeapon) == "string" and data.selectedWeapon ~= "" then
 			local lw = string.lower(data.selectedWeapon)
@@ -494,6 +509,9 @@ do
 		state.autoExitPreBoss = false
 		state.autoExitOnBloodMoon = false
 		state.autoExitOnSecondLife = false
+		state.autoSleepAtNight = false
+		state.autoClimbDownDawn = true
+		state.autoSnipeTreehouse = false
 		state.autoFarmAnimals = false
 		state.autoFarmMonsters = false
 		state.autoFarmBosses = false
@@ -511,6 +529,7 @@ do
 		state.buyBandageTarget = 10
 		state.selectedDifficulty = "NORMAL"
 		state.animalWeaponMode = "Auto"
+		state.mineOreMode = "Normal"
 		state.selectedMeleeWeapon = nil
 		state.selectedGunWeapon = nil
 		state.selectAllAnimals = true
@@ -1325,7 +1344,7 @@ do
 		{ tag = "PerkNPC", label = "Perk NPC", color = Color3.fromRGB(244, 114, 182) },
 		{ tag = "DuoSkillNPC", label = "Duo Skill NPC", color = Color3.fromRGB(52, 211, 153) },
 	}
-	local SKIP_FOLDERS = { Ghosts = true, Animals = true, Beasts = true }
+	local SKIP_FOLDERS = { Ghosts = true, Animals = true, Beasts = true, Bandits = true }
 
 	local function getNpcRootPart(inst)
 		if not inst then return nil end
@@ -1809,6 +1828,7 @@ local function anyAutoFarmActive()
 		or state.autoDigChests
 		or state.autoChopWood
 		or state.autoMineOre
+		or sleepSystem.isBusy
 end
 
 local function stopAutoFarmMovement()
@@ -2259,6 +2279,17 @@ do
 		return endsAt > nowRef
 	end
 
+	function gunCombat.getSamingPhase(model)
+		if not model or not model.Name then
+			return 0
+		end
+		local ln = string.lower(model.Name)
+		if string.find(ln, "saming", 1, true) or string.find(ln, "sueasaming", 1, true) then
+			return tonumber(model:GetAttribute("Phase")) or 1
+		end
+		return 0
+	end
+
 	function gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, targetModel, targetRoot, isMonster, labelName)
 		local now = os.clock()
 		local isDuo = gunCombat.isDuoGun(tool)
@@ -2274,7 +2305,10 @@ do
 		local maxRange = tonumber(shotCfg.Range) or (isDuo and 260 or 400)
 		local maxShootRange = math.max(40, maxRange - 10)
 		local falloffStart = tonumber(shotCfg.FalloffStart) or 25
-		local kiteMin = isMonster and math.min(28, math.max(12, falloffStart * 0.8)) or 14
+		local isPreta = (targetModel ~= nil and string.find(string.lower(targetModel.Name), "preta", 1, true) ~= nil)
+		local isOverheadFlying = isMonster and (tPos.Y - myPos.Y >= 10)
+		local kiteMin = isPreta and 58 or (isOverheadFlying and 10 or (isMonster and math.min(28, math.max(12, falloffStart * 0.8)) or 14))
+		local reloadSafeDist = isPreta and 62 or (isOverheadFlying and 12 or 28)
 
 		local reloadingAttr = isGunReloading()
 		if mag <= 0 or reloadingAttr then
@@ -2295,13 +2329,13 @@ do
 					end)
 				end
 			end
-			-- ระหว่างรีโหลดกับมอนสเตอร์: ถอยรักษาระยะปลอดภัย 25-32 studs อย่ายืนนิ่งให้โดนตี
+			-- ระหว่างรีโหลดกับมอนสเตอร์/ผีเปรต: ถอยรักษาระยะปลอดภัยอย่ายืนนิ่งให้โดนตี
 			if isMonster and flatTo.Magnitude > 0.1 then
-				if dist < 28 then
+				if dist < reloadSafeDist then
 					local awayDir = -flatTo.Unit
 					local sideDir = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
 					local strafeSign = ((math.floor(now / 1.5) % 2) == 0) and 1 or -1
-					local kitePos = myPos + awayDir * math.max(10, 32 - dist) + sideDir * (5 * strafeSign)
+					local kitePos = myPos + awayDir * math.max(12, (reloadSafeDist + 6) - dist) + sideDir * (5 * strafeSign)
 					stepChaseMovement(ctx, char, myHum, myRoot, kitePos, nil, 2)
 				else
 					setGameSprinting(false)
@@ -2380,12 +2414,16 @@ do
 			stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, maxShootRange * 0.85)
 			losTag = " [Approach]"
 		elseif isMonster and dist < kiteMin and flatTo.Magnitude > 1.0 then
-			-- ถอยรักษาระยะปลอดภัยจากมอนสเตอร์ (25-32 studs สำหรับ Rifle)
+			-- ถอยรักษาระยะปลอดภัย (ผีเปรตถอยไกลถึง ~65 studs ก่อนยิง)
 			local awayDir = -flatTo.Unit
 			local sideDir = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
 			local strafeSign = ((math.floor(now / 2.4) % 2) == 0) and 1 or -1
-			local kitePos = myPos + awayDir * 14 + sideDir * (5 * strafeSign)
+			local retreatStep = isPreta and math.max(18, 65 - dist) or 14
+			local kitePos = myPos + awayDir * retreatStep + sideDir * (6 * strafeSign)
 			stepChaseMovement(ctx, char, myHum, myRoot, kitePos, nil, 2)
+			if isPreta and dist < 46 then
+				losTag = " [Retreat]"
+			end
 		elseif not clearLOS then
 			-- โดนต้นไม้/หิน/เนินบัง -> วิ่งเข้าหาเป้าหมายตรงๆ แทนการเดินสลับซ้ายขวาอยู่กับที่
 			if not isMonster then
@@ -2437,7 +2475,9 @@ do
 
 		local cooldown = isDuo and 0.16 or (tonumber(cfg.FireCooldown) or 0.45)
 		local activeFireRemote = isDuo and duoGunsShot or gunFire
-		local canFireNow = clearLOS and dist <= maxShootRange and activeFireRemote ~= nil and (now - (ctx.lastGunFireTime or 0) >= cooldown)
+		-- ผีเปรต: ถอยออกมาระยะปลอดภัย (>= 46 studs) ก่อนค่อยเริ่มยิง
+		local safeToFire = (not isPreta) or (dist >= 46)
+		local canFireNow = safeToFire and clearLOS and dist <= maxShootRange and activeFireRemote ~= nil and (now - (ctx.lastGunFireTime or 0) >= cooldown)
 		-- หันหน้าเข้าเป้าหมายเฉพาะตอนยืนนิ่งหรือเฟรมที่ยิงจริง เพื่อไม่ให้ขวางการเดิน/Strafe ของ Humanoid:MoveTo
 		if (isStandingStill or canFireNow) and flatTo.Magnitude > 0.2 then
 			myRoot.CFrame = CFrame.lookAt(myPos, Vector3.new(tPos.X, myPos.Y, tPos.Z))
@@ -2812,7 +2852,8 @@ end
 -- หากระบุ forcedMode ("Melee" หรือ "Gun") จะบังคับใช้โหมดนั้นก่อน
 local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum, activeFlagFn, forcedMode)
 	local flying = isFlyingTarget(targetModel, targetRoot, targetHum)
-	local wantGun = (forcedMode == "Gun") or ((forcedMode ~= "Melee") and flying)
+	local isPreta = (targetModel ~= nil and string.find(string.lower(targetModel.Name), "preta", 1, true) ~= nil)
+	local wantGun = (forcedMode == "Gun") or isPreta or ((forcedMode ~= "Melee") and flying)
 	if wantGun then
 		local gunName = ensureSelectedGunWeapon()
 		local gunTool = gunName and findToolByName(gunName, false) or nil
@@ -2821,6 +2862,10 @@ local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum
 			if eqGun then
 				return eqGun, "gun", flying
 			end
+		end
+		-- ผีเปรตใช้ปืนยิงอย่างเดียว ห้ามถือมีดวิ่งเข้าไปบวก
+		if isPreta then
+			return nil, (gunTool and "out_of_ammo" or "no_gun"), flying
 		end
 		-- Fallback: ไม่มีปืนหรือกระสุนหมด -> ลองถืออาวุธประชิด
 		local meleeTool = equipSelectedMeleeWeapon(humanoid, activeFlagFn)
@@ -2932,7 +2977,7 @@ local function startAutoFarmAnimalsLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or farmBusy.monster then
+			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or sleepSystem.isBusy then
 				farmBusy.animal = false
 				task.wait(0.08)
 				continue
@@ -2946,7 +2991,7 @@ local function startAutoFarmAnimalsLoop()
 			local animal, aHum, aRoot = getNearestAliveAnimal(myRoot.Position, skipUntilMap)
 			if not animal then
 				farmBusy.animal = false
-				local otherFarm = state.autoFarmMonsters or state.autoFarmBosses or state.autoDigChests or state.autoChopWood or state.autoMineOre
+				local otherFarm = state.autoFarmMonsters or state.autoFarmBosses or state.autoDigChests or state.autoChopWood or state.autoMineOre or sleepSystem.isBusy
 				if not otherFarm then
 					if setPranStatus then setPranStatus("Searching animals...", Color3.fromRGB(215, 210, 140)) end
 					stopAutoFarmMovement()
@@ -3009,7 +3054,7 @@ local function startAutoFarmAnimalsLoop()
 					continue
 				end
 
-				if killAuraEngaged or bossFarmEngaged or farmBusy.monster then
+				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or sleepSystem.isBusy then
 					farmBusy.animal = false
 					lastProgressTime = os.clock()
 					task.wait(0.08)
@@ -3232,7 +3277,7 @@ local function startAutoFarmMonstersLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged then
+			if killAuraEngaged or bossFarmEngaged or sleepSystem.isBusy then
 				farmBusy.monster = false
 				task.wait(0.08)
 				continue
@@ -3247,7 +3292,7 @@ local function startAutoFarmMonstersLoop()
 			local monster, mHum, mRoot = getNearestAliveMonster(myRoot.Position, skipUntilMap, true)
 			if not monster then
 				farmBusy.monster = false
-				local otherFarm = state.autoFarmBosses or state.autoFarmAnimals or state.autoDigChests or state.autoChopWood or state.autoMineOre
+				local otherFarm = state.autoFarmBosses or state.autoFarmAnimals or state.autoDigChests or state.autoChopWood or state.autoMineOre or sleepSystem.isBusy
 				if not otherFarm then
 					if setPranStatus then setPranStatus("Waiting for monsters...", Color3.fromRGB(215, 210, 140)) end
 					stopAutoFarmMovement()
@@ -3289,6 +3334,7 @@ local function startAutoFarmMonstersLoop()
 			while isRunning
 				and state.autoFarmMonsters
 				and not bossFarmEngaged
+				and not sleepSystem.isBusy
 				and monster.Parent
 				and mHum.Parent
 				and mHum.Health > 0
@@ -3464,7 +3510,8 @@ local function startAutoFarmBossesLoop()
 				continue
 			end
 
-			if killAuraEngaged then
+			if killAuraEngaged or sleepSystem.isBusy then
+				bossFarmEngaged = false
 				task.wait(0.08)
 				continue
 			end
@@ -3482,6 +3529,7 @@ local function startAutoFarmBossesLoop()
 					or state.autoDigChests
 					or state.autoChopWood
 					or state.autoMineOre
+					or sleepSystem.isBusy
 				if not otherFarmRunning then
 					if setPranStatus then setPranStatus("Waiting for bosses...", Color3.fromRGB(245, 205, 110)) end
 					stopAutoFarmMovement()
@@ -3521,6 +3569,7 @@ local function startAutoFarmBossesLoop()
 
 			while isRunning
 				and state.autoFarmBosses
+				and not sleepSystem.isBusy
 				and boss.Parent
 				and bHum.Parent
 				and bHum.Health > 0
@@ -3543,9 +3592,29 @@ local function startAutoFarmBossesLoop()
 				end
 
 				local curFlying = isFlyingTarget(boss, bRoot, bHum)
-				if tool.Parent ~= char or curFlying ~= prevFlying then
+				local samingPhase = gunCombat.getSamingPhase(boss)
+				local curDistToBoss = (bRoot.Position - myRoot.Position).Magnitude
+				local forcedBossMode = nil
+				local wantSwitchForSaming = false
+				if samingPhase == 1 then
+					forcedBossMode = "Melee"
+					wantSwitchForSaming = gunCombat.isGun(tool)
+				elseif samingPhase >= 2 then
+					-- เสือสมิง เฟส 2-3: วาร์ปหนีไกล (> 22m) -> ใช้ปืนยิงตามทันที, เข้าประชิด/ยืนเหนื่อย (<= 15m) -> สลับมีดตีเต็มแรงไม่ติดหลบกระสุน 35-40%
+					if curDistToBoss > 22 and not gunCombat.isGun(tool) then
+						forcedBossMode = "Gun"
+						wantSwitchForSaming = true
+					elseif curDistToBoss <= 15 and gunCombat.isGun(tool) then
+						forcedBossMode = "Melee"
+						wantSwitchForSaming = true
+					elseif tool.Parent ~= char then
+						forcedBossMode = (curDistToBoss > 18) and "Gun" or "Melee"
+					end
+				end
+
+				if tool.Parent ~= char or curFlying ~= prevFlying or wantSwitchForSaming then
 					local nextTool, nextMode
-					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end)
+					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, forcedBossMode)
 					if not nextTool then
 						if setPranStatus and nextMode == "out_of_ammo" then
 							setPranStatus("Boss: Out of ammo!", Color3.fromRGB(255, 140, 120))
@@ -3561,27 +3630,30 @@ local function startAutoFarmBossesLoop()
 				local vel = (bPos - lastTargetPos) / dt
 				lastTargetPos = bPos
 				lastSampleTime = now
+				local bossLabel = (samingPhase >= 1) and string.format("%s [P%d]", boss.Name, samingPhase) or boss.Name
 
 				if gunCombat.isGun(tool) then
-					local gunRes, gDist = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, boss, bRoot, true, "Boss: " .. boss.Name)
+					local gunRes, gDist = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, boss, bRoot, true, "Boss: " .. bossLabel)
 					if gunRes == "out_of_ammo" then
-						local fallbackMelee = equipSelectedMeleeWeapon(myHum, function() return state.autoFarmBosses end)
+						local isPretaBoss = (string.find(string.lower(boss.Name), "preta", 1, true) ~= nil)
+						local fallbackMelee = (not isPretaBoss) and equipSelectedMeleeWeapon(myHum, function() return state.autoFarmBosses end) or nil
 						if fallbackMelee then
 							tool = fallbackMelee
 						else
-							if setPranStatus then setPranStatus("Boss: Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
+							if setPranStatus then setPranStatus(isPretaBoss and "Preta: Out of ammo! (Gun Only)" or "Boss: Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
 							break
 						end
 					else
 						local dCheck = gDist or (bPos - myRoot.Position).Magnitude
 						if setPranStatus and gunRes == "ok" then
-							setPranStatus(string.format("Boss: %s (%dm)", boss.Name, math.floor(dCheck)), Color3.fromRGB(255, 195, 75))
+							setPranStatus(string.format("Boss: %s (%dm)", bossLabel, math.floor(dCheck)), Color3.fromRGB(255, 195, 75))
 						end
+						local skipLimit = (samingPhase >= 2) and 35 or 20
 						if bHum.Health < lastHp or dCheck < lastDist - 1.5 then
 							lastHp = bHum.Health
 							lastDist = dCheck
 							lastProgressTime = now
-						elseif now - lastProgressTime > 20 then
+						elseif now - lastProgressTime > skipLimit then
 							skipUntilMap[boss] = now + 10
 							break
 						end
@@ -3590,14 +3662,15 @@ local function startAutoFarmBossesLoop()
 					local dist, heightDiff, stepAhead = stepChaseMovement(ctx, char, myHum, myRoot, bPos, vel, 6.2)
 
 					if setPranStatus then
-						setPranStatus(string.format("Boss: %s (%dm)", boss.Name, math.floor(dist)), Color3.fromRGB(255, 195, 75))
+						setPranStatus(string.format("Boss: %s (%dm)", bossLabel, math.floor(dist)), Color3.fromRGB(255, 195, 75))
 					end
 
+					local skipLimit = (samingPhase >= 2) and 35 or 18
 					if bHum.Health < lastHp or dist < lastDist - 1.5 then
 						lastHp = bHum.Health
 						lastDist = dist
 						lastProgressTime = now
-					elseif now - lastProgressTime > 18 then
+					elseif now - lastProgressTime > skipLimit then
 						skipUntilMap[boss] = now + 10
 						break
 					end
@@ -3637,10 +3710,12 @@ local function startMonsterKillAuraLoop()
 		local lastActivateTime = 0
 		local wasInCombat = false
 		local kaCtx = {}
+		local lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
 
 		while isRunning do
 			if not state.killAura then
 				killAuraEngaged = false
+				lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
 				if wasInCombat then
 					wasInCombat = false
 					if not anyAutoFarmActive() then
@@ -3666,13 +3741,23 @@ local function startMonsterKillAuraLoop()
 
 			local detectRange = tonumber(state.killAuraRange) or 20
 			local bestMonster, bestHum, bestRoot, bestDist = nil, nil, nil, detectRange
+			local bestFly, bestFlyHum, bestFlyRoot, bestFlyDist = nil, nil, nil, 140
 			local myPos = myRoot.Position
 
 			forEachAliveMonster(function(model, hum)
 				local root = getModelRoot(model)
 				if root then
 					local d = (root.Position - myPos).Magnitude
-					if d <= bestDist then
+					local flatD = Vector3.new(root.Position.X - myPos.X, 0, root.Position.Z - myPos.Z).Magnitude
+					if isFlyingTarget(model, root, hum) then
+						-- ตัวบิน: ใช้ระยะแนวราบ (detectRange + 25m) และระยะ 3D <= 140m เพื่อจับตัวที่บินอยู่เหนือหัวได้
+						if flatD <= (detectRange + 25) and d <= bestFlyDist then
+							bestFlyDist = d
+							bestFly = model
+							bestFlyHum = hum
+							bestFlyRoot = root
+						end
+					elseif d <= bestDist then
 						bestDist = d
 						bestMonster = model
 						bestHum = hum
@@ -3682,11 +3767,88 @@ local function startMonsterKillAuraLoop()
 				return true
 			end)
 
+			-- รวมกองโจร (workspace.Bandits) เข้าในลิสต์เป้าหมายของ Kill Aura ด้วย:
+			-- ตัวใกล้ (<= detectRange) ใช้มีดตีปกติ, ตัวไกล (> detectRange สูงสุด 220m เช่น กองโจรปืน) ใช้ปืนยิง!
+			local farBandit, farBanditHum, farBanditRoot, farBanditDist = nil, nil, nil, 220
+			local banditsFolder = workspace:FindFirstChild("Bandits")
+			if banditsFolder then
+				for _, desc in ipairs(banditsFolder:GetDescendants()) do
+					if desc:IsA("Humanoid") and desc.Health > 0 then
+						local bModel = desc.Parent
+						if bModel and bModel:IsA("Model") then
+							local bRoot = getModelRoot(bModel)
+							if bRoot then
+								local d = (bRoot.Position - myPos).Magnitude
+								if d <= bestDist then
+									bestDist = d
+									bestMonster = bModel
+									bestHum = desc
+									bestRoot = bRoot
+								elseif d > detectRange and d <= farBanditDist then
+									farBanditDist = d
+									farBandit = bModel
+									farBanditHum = desc
+									farBanditRoot = bRoot
+								end
+							end
+						end
+					end
+				end
+			end
+
+			-- รักษาล็อกตัวบินเดิมไว้จนกว่าจะยิงตาย (ไม่ปล่อยหลุดตอนมันบินขึ้นสูงเกินระยะ Aura)
+			if lockedFlying then
+				if not lockedFlying.Parent or not lockedFlyingHum or not lockedFlyingHum.Parent or lockedFlyingHum.Health <= 0 or not lockedFlyingRoot or not lockedFlyingRoot.Parent then
+					lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
+				else
+					local ld = (lockedFlyingRoot.Position - myPos).Magnitude
+					if ld > 240 then
+						lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
+					end
+				end
+			end
+
+			local forceFarGun = false
+			-- ลำดับความสำคัญ: ตัวพื้นประชิดมาก (<= 12m) ตีก่อน -> ไม่งั้นล็อกยิงตัวบินให้ตาย -> ไม่งั้นตัวพื้นในระยะ -> ไม่งั้นกองโจรระยะไกล
+			if bestMonster and bestDist <= math.min(12, detectRange) then
+				-- เคลียร์ตัวประชิดก่อน
+			elseif lockedFlying and lockedFlyingRoot then
+				bestMonster = lockedFlying
+				bestHum = lockedFlyingHum
+				bestRoot = lockedFlyingRoot
+				bestDist = (lockedFlyingRoot.Position - myPos).Magnitude
+				forceFarGun = true
+			elseif bestFly and bestFlyRoot then
+				lockedFlying, lockedFlyingHum, lockedFlyingRoot = bestFly, bestFlyHum, bestFlyRoot
+				bestMonster = bestFly
+				bestHum = bestFlyHum
+				bestRoot = bestFlyRoot
+				bestDist = bestFlyDist
+				forceFarGun = true
+			elseif not bestMonster and farBandit and farBanditRoot then
+				bestMonster = farBandit
+				bestHum = farBanditHum
+				bestRoot = farBanditRoot
+				bestDist = farBanditDist
+				forceFarGun = true
+			end
+
 			if bestMonster and bestRoot then
 				killAuraEngaged = true
 				wasInCombat = true
 
-				local tool, equipMode = equipWeaponForTarget(myHum, bestMonster, bestRoot, bestHum, function() return state.killAura end)
+				local samingP = gunCombat.getSamingPhase(bestMonster)
+				local kaForcedMode = forceFarGun and "Gun"
+					or (samingP >= 2 and bestDist > 20 and "Gun")
+					or nil
+				local tool, equipMode = equipWeaponForTarget(
+					myHum,
+					bestMonster,
+					bestRoot,
+					bestHum,
+					function() return state.killAura end,
+					kaForcedMode
+				)
 
 				if tool and gunCombat.isGun(tool) then
 					if tool.Parent == char and bestMonster.Parent and bestRoot.Parent and myRoot.Parent then
@@ -3958,7 +4120,7 @@ local function triggerPromptSafely(prompt)
 	if started then
 		local t0 = os.clock()
 		local waitDur = hold + 0.18
-		while isRunning and state.autoDigChests and not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.animal and not autoEatEngaged and not isCharacterPossessed() and prompt.Parent and prompt.Enabled and (os.clock() - t0) < waitDur do
+		while isRunning and state.autoDigChests and not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.animal and not sleepSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() and prompt.Parent and prompt.Enabled and (os.clock() - t0) < waitDur do
 			task.wait(0.05)
 		end
 		pcall(function()
@@ -3980,7 +4142,7 @@ local function waitUntilDigStageReady(targetKey, sitePos, prevActionText, timeou
 	local goneSince = nil
 
 	while isRunning and state.autoDigChests and (os.clock() - t0) < timeoutSec do
-		if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal then
+		if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or sleepSystem.isBusy then
 			return nil, "killaura"
 		end
 		if autoEatEngaged then
@@ -4055,7 +4217,7 @@ local function startAutoDigChestsLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal then
+			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or sleepSystem.isBusy then
 				farmBusy.dig = false
 				task.wait(0.08)
 				continue
@@ -4095,7 +4257,7 @@ local function startAutoDigChestsLoop()
 					local pendingPrompt = findPromptInTarget(activeDigTarget, activeDigPos, true)
 					if pendingPrompt and pendingPrompt.Parent then
 						local waitEnd = os.clock() + 1.5
-						while isRunning and state.autoDigChests and not killAuraEngaged and not autoEatEngaged and os.clock() < waitEnd do
+						while isRunning and state.autoDigChests and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged and os.clock() < waitEnd do
 							resumePrompt = findPromptInTarget(activeDigTarget, activeDigPos, false)
 							if resumePrompt then
 								break
@@ -4110,7 +4272,7 @@ local function startAutoDigChestsLoop()
 					prompt = resumePrompt
 					targetPos = getPromptWorldPos(resumePrompt) or activeDigPos
 					activeDigPos = targetPos
-				elseif not killAuraEngaged and not autoEatEngaged then
+				elseif not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged then
 					activeDigTarget = nil
 					activeDigPos = nil
 				else
@@ -4123,8 +4285,11 @@ local function startAutoDigChestsLoop()
 				targetKey, prompt, targetPos = findNearestDigTarget(myRoot.Position, skipUntilMap)
 			end
 			if not prompt or not targetPos then
-				if setPranStatus then setPranStatus("No DigSites found", Color3.fromRGB(215, 210, 140)) end
-				stopAutoFarmMovement()
+				farmBusy.dig = false
+				if not sleepSystem.isBusy then
+					if setPranStatus then setPranStatus("No DigSites found", Color3.fromRGB(215, 210, 140)) end
+					stopAutoFarmMovement()
+				end
 				table.clear(skipUntilMap)
 				task.wait(0.6)
 				continue
@@ -4133,7 +4298,7 @@ local function startAutoDigChestsLoop()
 			suspendShiftLockForFarm()
 
 			-- ถือพลั่ว (Shovel) อัตโนมัติ
-			if shovel and shovel.Parent ~= char and not killAuraEngaged and not autoEatEngaged then
+			if shovel and shovel.Parent ~= char and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged then
 				pcall(function()
 					myHum:EquipTool(shovel)
 				end)
@@ -4156,7 +4321,7 @@ local function startAutoDigChestsLoop()
 				and myHum.Health > 0
 				and myRoot.Parent
 			do
-				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal then
+				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or sleepSystem.isBusy then
 					farmBusy.dig = false
 					lastProgressTime = os.clock()
 					task.wait(0.08)
@@ -4206,7 +4371,7 @@ local function startAutoDigChestsLoop()
 			end
 
 			-- หยุดเดินแล้วทำลำดับ ขุด 3 ครั้ง (Dig 0/3 -> 1/3 -> 2/3) + เปิดกล่อง 1 ครั้ง (Open chest)
-			if reached and isRunning and state.autoDigChests and not killAuraEngaged and not autoEatEngaged and not isCharacterPossessed() then
+			if reached and isRunning and state.autoDigChests and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() then
 				setGameSprinting(false)
 				if myHum.Parent and myRoot.Parent then
 					myHum:MoveTo(myRoot.Position)
@@ -4220,7 +4385,7 @@ local function startAutoDigChestsLoop()
 				local stuckSameCount = 0
 
 				for attempt = 1, 8 do
-					if not isRunning or not state.autoDigChests or killAuraEngaged or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
+					if not isRunning or not state.autoDigChests or killAuraEngaged or sleepSystem.isBusy or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
 						break
 					end
 					if not activePrompt or not activePrompt.Parent or not activePrompt.Enabled then
@@ -4260,7 +4425,7 @@ local function startAutoDigChestsLoop()
 						end
 					end
 
-					if killAuraEngaged or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
+					if killAuraEngaged or sleepSystem.isBusy or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
 						break
 					end
 
@@ -4286,7 +4451,7 @@ local function startAutoDigChestsLoop()
 
 					triggerPromptSafely(activePrompt)
 
-					if killAuraEngaged or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
+					if killAuraEngaged or sleepSystem.isBusy or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
 						break
 					end
 
@@ -5130,7 +5295,8 @@ do
 
 		local surfacePos = getClosestPointOnPart(inst, myPos)
 		local bottomY = inst.Position.Y - (inst.Size.Y * 0.5)
-		local reachable = (bottomY <= myPos.Y + 8) and (surfacePos.Y <= myPos.Y + 10)
+		local maxReachY = (mode == "Ore") and 5.5 or 8.0
+		local reachable = (bottomY <= myPos.Y + maxReachY) and (surfacePos.Y <= myPos.Y + (maxReachY + 2.0))
 		if not reachable then
 			return false, nil
 		end
@@ -5287,7 +5453,7 @@ do
 					continue
 				end
 
-				local higherBusy = killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop)
+				local higherBusy = killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy
 				if higherBusy then
 					if not isOre then farmBusy.chop = false end
 					task.wait(0.08)
@@ -5329,7 +5495,7 @@ do
 				local part, resourceKey, surfacePos = findNearestResourcePart(myRoot.Position, mode, skipUntilMap)
 				if not part or not resourceKey or not surfacePos then
 					if not isOre then farmBusy.chop = false end
-					local otherFarm = state.autoFarmBosses or state.autoFarmMonsters or state.autoFarmAnimals or state.autoDigChests or (isOre and state.autoChopWood or state.autoMineOre)
+					local otherFarm = state.autoFarmBosses or state.autoFarmMonsters or state.autoFarmAnimals or state.autoDigChests or (isOre and state.autoChopWood or state.autoMineOre) or sleepSystem.isBusy
 					if not otherFarm then
 						if setPranStatus then
 							setPranStatus(isOre and "Searching Ore..." or "Searching Trees...", Color3.fromRGB(215, 210, 140))
@@ -5378,7 +5544,7 @@ do
 					and myHum.Health > 0
 					and myRoot.Parent
 				do
-					if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) then
+					if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy then
 						if not isOre then farmBusy.chop = false end
 						lastProgressTime = os.clock()
 						if lastValidHitTime then
@@ -5456,21 +5622,41 @@ do
 					end
 
 					local distToSurface = (liveSurface - myRoot.Position).Magnitude
+					local flatDistToSurface = Vector3.new(liveSurface.X - myRoot.Position.X, 0, liveSurface.Z - myRoot.Position.Z).Magnitude
+					local dyToSurface = math.abs(liveSurface.Y - myRoot.Position.Y)
 					local topY = part.Position.Y + (part.Size.Y * 0.5)
 					local oreTopPos = Vector3.new(part.Position.X, topY, part.Position.Z)
+					local useCenterMine = isOre and (state.mineOreMode == "Center")
+					local centerGoal = part.Position
+					if useCenterMine and resourceKey and resourceKey:IsA("Model") then
+						local okPiv, piv = pcall(function() return resourceKey:GetPivot().Position end)
+						if okPiv and typeof(piv) == "Vector3" then
+							centerGoal = Vector3.new(piv.X, myRoot.Position.Y, piv.Z)
+						end
+					end
+					local flatDistToCenter = Vector3.new(centerGoal.X - myRoot.Position.X, 0, centerGoal.Z - myRoot.Position.Z).Magnitude
 
 					if setPranStatus then
-						local label = isOre and "Mine Ore" or "Chop Wood"
+						local label = isOre and (useCenterMine and "Mine Ore [Center]" or "Mine Ore") or "Chop Wood"
 						local col = isOre and Color3.fromRGB(160, 210, 255) or Color3.fromRGB(145, 225, 150)
 						setPranStatus(string.format("%s (%dm) | %s: %d", label, math.floor(distToSurface), attrName, curCount), col)
 					end
 
-					if distToSurface > 6.0 then
+					local inSwingRange
+					if useCenterMine then
+						inSwingRange = (flatDistToCenter <= 4.5) or (distToSurface <= 6.5) or (flatDistToSurface <= 4.2 and dyToSurface <= 8.5)
+					else
+						inSwingRange = (distToSurface <= 6.8) or (flatDistToSurface <= 4.5 and dyToSurface <= 8.5)
+					end
+
+					if not inSwingRange then
 						local moveGoal = standoffPos
-						if isOre and topY <= myRoot.Position.Y + 5.0 and topY >= myRoot.Position.Y - 1.0 then
+						if useCenterMine then
+							moveGoal = centerGoal
+						elseif isOre and topY <= myRoot.Position.Y + 5.0 and topY >= myRoot.Position.Y - 1.0 then
 							moveGoal = oreTopPos
 						end
-						stepChaseMovement(ctx, char, myHum, myRoot, moveGoal, nil, 1.8)
+						stepChaseMovement(ctx, char, myHum, myRoot, moveGoal, nil, useCenterMine and 1.2 or 1.8)
 					else
 						setGameSprinting(false)
 						if not swingStartedAt then
@@ -5480,7 +5666,16 @@ do
 						end
 
 						local timeWithoutRealHit = now - (lastModelRealHitTime or swingStartedAt)
-						if isOre and timeWithoutRealHit >= 1.1 then
+						if useCenterMine then
+							-- โหมดเดินเข้าไปตีตรงกลางข้างในหิน: เดินเข้าจุดกลางของก้อนหิน (หรือเข้าหาชิ้นส่วนโดยตรงถ้ายังตีไม่โดน)
+							if timeWithoutRealHit >= 1.2 then
+								myHum:MoveTo(part.Position)
+							elseif flatDistToCenter > 2.2 then
+								myHum:MoveTo(centerGoal)
+							else
+								myHum:MoveTo(myRoot.Position)
+							end
+						elseif isOre and timeWithoutRealHit >= 1.1 then
 							-- ถ้าตีไม่โดนหิน ให้เดินชิด/เข้าไปหาหินให้มากที่สุด (ขยับเข้าหาพื้นผิว/จุดกลางหิน)
 							local hugTarget = (distToSurface > 1.2) and liveSurface or part.Position
 							myHum:MoveTo(hugTarget)
@@ -5498,9 +5693,10 @@ do
 
 						if now - lastActivateTime >= 0.16 then
 							lastActivateTime = now
-							local lookFlat = Vector3.new(part.Position.X - myRoot.Position.X, 0, part.Position.Z - myRoot.Position.Z)
+							local aimPt = (flatDistToSurface > 0.4) and liveSurface or part.Position
+							local lookFlat = Vector3.new(aimPt.X - myRoot.Position.X, 0, aimPt.Z - myRoot.Position.Z)
 							if lookFlat.Magnitude > 0.1 then
-								myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(part.Position.X, myRoot.Position.Y, part.Position.Z))
+								myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(aimPt.X, myRoot.Position.Y, aimPt.Z))
 							end
 							pcall(function()
 								tool:Activate()
@@ -6669,6 +6865,987 @@ do
 end
 
 -- ==========================================
+-- ระบบขึ้นห้างและนอนตอนกลางคืน (Treehouse & Auto Sleep)
+-- ==========================================
+do
+	sleepSystem.isBusy = false
+	sleepSystem.manualMode = nil -- nil | "up" | "down"
+	sleepSystem.statusText = "Idle"
+	sleepSystem.statusColor = nil
+
+	local manualToken = 0
+	local autoLoopBusy = false
+
+	local function setBusy(busy)
+		local nextVal = (busy == true)
+		if sleepSystem.isBusy ~= nextVal then
+			sleepSystem.isBusy = nextVal
+		end
+	end
+
+	local function setSleepStatus(msg, color)
+		sleepSystem.statusText = msg or "Idle"
+		sleepSystem.statusColor = color
+		if setPranStatus and sleepSystem.isBusy and msg and msg ~= "Idle" then
+			setPranStatus("Sleep: " .. msg, color or Color3.fromRGB(134, 239, 172))
+		end
+	end
+
+	local function getObjPos(inst)
+		if not inst then return nil end
+		if inst:IsA("BasePart") then
+			return inst.Position
+		end
+		if inst:IsA("Model") then
+			local ok, cf = pcall(function() return inst:GetPivot() end)
+			if ok and typeof(cf) == "CFrame" then
+				return cf.Position
+			end
+		end
+		return nil
+	end
+
+	local function getSleepRemote()
+		local systems = ReplicatedStorage:FindFirstChild("Systems")
+		return systems and systems:FindFirstChild("Sleep")
+	end
+
+	local function getSleepSpot()
+		return workspace:FindFirstChild("SleepSpot")
+	end
+
+	local function getSleepSpotY()
+		local sp = getSleepSpot()
+		local pos = getObjPos(sp)
+		return (pos and pos.Y) or 167.6
+	end
+
+	local function isOnTreehouse(root)
+		return root ~= nil and root.Parent ~= nil and root.Position.Y >= (getSleepSpotY() - 15)
+	end
+
+	local function isSleeping()
+		return localPlayer:GetAttribute("Sleeping") == true
+	end
+
+	local function isCancelled(cancelCheckFn)
+		return (not isRunning) or (type(cancelCheckFn) == "function" and cancelCheckFn() == true)
+	end
+
+	local function getAliveChar()
+		local char = localPlayer.Character
+		local myHum = char and char:FindFirstChildOfClass("Humanoid")
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+		if not myHum or myHum.Health <= 0 or not myRoot then
+			return nil, nil, nil
+		end
+		return char, myHum, myRoot
+	end
+
+	local LADDER_STEP_NAME = SCRIPT_ID .. "_LadderClimb"
+
+	local function setLadderClimbDrive(dir)
+		pcall(function()
+			RunService:UnbindFromRenderStep(LADDER_STEP_NAME)
+		end)
+		if not dir then
+			local _, h = getAliveChar()
+			if h then
+				h.AutoRotate = true
+				h:Move(Vector3.zero, false)
+			end
+			return
+		end
+		RunService:BindToRenderStep(LADDER_STEP_NAME, Enum.RenderPriority.Character.Value + 5, function()
+			if not isRunning then
+				pcall(function()
+					RunService:UnbindFromRenderStep(LADDER_STEP_NAME)
+				end)
+				return
+			end
+			local _, h, r = getAliveChar()
+			if not h or not r or r.Anchored then
+				return
+			end
+			h.AutoRotate = false
+			r.CFrame = CFrame.new(r.Position, r.Position + Vector3.new(0, 0, -1))
+			h:Move(dir, false)
+		end)
+	end
+
+	local function triggerSleepPrompt(prompt, cancelCheckFn)
+		if not prompt or not prompt.Parent or not prompt:IsA("ProximityPrompt") then
+			return false
+		end
+		-- ใช้ fireproximityprompt ก่อนเสมอ (ทำงานแน่นอนแม้กล้องไม่ได้หันตรงหน้าปุ่ม)
+		if type(fireproximityprompt) == "function" then
+			local ok = pcall(fireproximityprompt, prompt)
+			if ok then
+				return true
+			end
+		end
+		local hold = tonumber(prompt.HoldDuration) or 0
+		local started = pcall(function()
+			prompt:InputHoldBegin()
+		end)
+		if started then
+			local t0 = os.clock()
+			local waitDur = hold + 0.15
+			while not isCancelled(cancelCheckFn) and prompt.Parent and (os.clock() - t0) < waitDur do
+				task.wait(0.05)
+			end
+			pcall(function()
+				prompt:InputHoldEnd()
+			end)
+			return true
+		end
+		return false
+	end
+
+	local function walkToTargetPos(destPos, stopDist, timeoutSec, cancelCheckFn, statusPrefix)
+		local char, myHum, myRoot = getAliveChar()
+		if not char then
+			return false
+		end
+		suspendShiftLockForFarm()
+
+		local ctx = {}
+		local deadline = os.clock() + (timeoutSec or 60)
+		local reached = false
+
+		myHum:MoveTo(destPos)
+
+		while not isCancelled(cancelCheckFn) and os.clock() < deadline do
+			char, myHum, myRoot = getAliveChar()
+			if not char then
+				break
+			end
+
+			if isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
+				setGameSprinting(false)
+				task.wait(0.15)
+				continue
+			end
+
+			local toTarget = destPos - myRoot.Position
+			local dist = toTarget.Magnitude
+			local flatDist = Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude
+
+			if dist <= stopDist or (flatDist <= stopDist and math.abs(toTarget.Y) <= 6) then
+				reached = true
+				break
+			end
+
+			if statusPrefix then
+				setSleepStatus(string.format("%s (%dm)...", statusPrefix, math.floor(dist)), Color3.fromRGB(245, 205, 110))
+			end
+
+			stepChaseMovement(ctx, char, myHum, myRoot, destPos, nil, stopDist)
+			task.wait(0.05)
+		end
+
+		setGameSprinting(false)
+		char, myHum, myRoot = getAliveChar()
+		if myHum and myRoot then
+			myHum:MoveTo(myRoot.Position)
+		end
+
+		return reached
+	end
+
+	function sleepSystem.isOnTreehouse()
+		local _, _, myRoot = getAliveChar()
+		return isOnTreehouse(myRoot)
+	end
+
+	function sleepSystem.isSleeping()
+		return isSleeping()
+	end
+
+	function sleepSystem.walkUpToTreehouse(cancelCheckFn)
+		if currentZone ~= "Pran" then
+			setSleepStatus("Forest Only", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+
+		local _, myHum, myRoot = getAliveChar()
+		if not myRoot then
+			setSleepStatus("Character not ready", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+
+		if isOnTreehouse(myRoot) then
+			setSleepStatus("On Treehouse", Color3.fromRGB(16, 185, 129))
+			return true
+		end
+
+		local ladderBase = workspace:FindFirstChild("LadderPromptBase")
+		local basePos = getObjPos(ladderBase)
+		local prompt = ladderBase and (ladderBase:FindFirstChild("LadderPrompt") or ladderBase:FindFirstChildOfClass("ProximityPrompt"))
+		if not ladderBase or not basePos or not prompt then
+			setSleepStatus("Ladder base not found", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+
+		for _ = 1, 3 do
+			if isCancelled(cancelCheckFn) then
+				return false
+			end
+			_, myHum, myRoot = getAliveChar()
+			if not myRoot then
+				return false
+			end
+			if isOnTreehouse(myRoot) then
+				setSleepStatus("On Treehouse", Color3.fromRGB(16, 185, 129))
+				return true
+			end
+
+			basePos = getObjPos(ladderBase) or basePos
+			local reached = walkToTargetPos(basePos, 5.0, 90, cancelCheckFn, "Walking to Ladder")
+			if not reached or isCancelled(cancelCheckFn) then
+				return false
+			end
+
+			task.wait(0.1)
+			setSleepStatus("Grabbing ladder...", Color3.fromRGB(147, 197, 253))
+			triggerSleepPrompt(prompt, cancelCheckFn)
+
+			-- รอให้ LadderSnap ยึดและปลด Anchored ก่อนเริ่มปีนขึ้นตาม TrussPart (-Z)
+			local ancWait = os.clock()
+			while not isCancelled(cancelCheckFn) and (os.clock() - ancWait) < 1.5 do
+				_, myHum, myRoot = getAliveChar()
+				if myRoot and not myRoot.Anchored and (os.clock() - ancWait) >= 0.45 then
+					break
+				end
+				task.wait(0.05)
+			end
+
+			local sleepSpotY = (getObjPos(getSleepSpot()) or Vector3.new(0, 167.6, 0)).Y
+			local climbStart = os.clock()
+			local lastY = myRoot and myRoot.Position.Y or 61
+			local lastYTime = climbStart
+			setGameSprinting(false)
+			-- ขับการปีนทุกเฟรมหลัง ControlModule (RenderPriority 305) เพื่อไม่ให้ ControlModule รีเซ็ต MoveDirection เป็น 0
+			setLadderClimbDrive(Vector3.new(0, 0, -1))
+
+			while not isCancelled(cancelCheckFn) and (os.clock() - climbStart) < 20 do
+				_, myHum, myRoot = getAliveChar()
+				if not myHum or not myRoot then
+					break
+				end
+				local curY = myRoot.Position.Y
+				if curY >= sleepSpotY - 2.0 then
+					-- ถึงขอบบนห้างแล้ว -> ปิดตัวขับบันไดแล้วเดินเข้าพื้นห้าง (-Z) ให้พ้นช่องบันได
+					setLadderClimbDrive(nil)
+					myHum:MoveTo(Vector3.new(3213.8, sleepSpotY + 1.0, 91.5))
+					task.wait(0.8)
+					if myHum.Parent and myRoot.Parent then
+						myHum:MoveTo(myRoot.Position)
+					end
+					if isOnTreehouse(myRoot) then
+						setSleepStatus("On Treehouse", Color3.fromRGB(16, 185, 129))
+						return true
+					end
+					break
+				end
+
+				setSleepStatus(string.format("Climbing up (Y: %d / %d)...", math.floor(curY), math.floor(sleepSpotY)), Color3.fromRGB(147, 197, 253))
+
+				if curY > lastY + 1.2 then
+					lastY = curY
+					lastYTime = os.clock()
+				elseif (os.clock() - lastYTime) > 3.5 and curY < 70 then
+					break
+				end
+				task.wait(0.08)
+			end
+
+			setLadderClimbDrive(nil)
+			if myRoot and isOnTreehouse(myRoot) then
+				setSleepStatus("On Treehouse", Color3.fromRGB(16, 185, 129))
+				return true
+			end
+			task.wait(0.25)
+		end
+
+		_, _, myRoot = getAliveChar()
+		if myRoot and isOnTreehouse(myRoot) then
+			setSleepStatus("On Treehouse", Color3.fromRGB(16, 185, 129))
+			return true
+		end
+		setSleepStatus("Climb up failed", Color3.fromRGB(245, 130, 125))
+		return false
+	end
+
+	function sleepSystem.climbDownFromTreehouse(cancelCheckFn)
+		if currentZone ~= "Pran" then
+			setSleepStatus("Forest Only", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+
+		local _, myHum, myRoot = getAliveChar()
+		if not myRoot then
+			setSleepStatus("Character not ready", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+
+		if not isOnTreehouse(myRoot) then
+			setSleepStatus("On Ground", Color3.fromRGB(16, 185, 129))
+			return true
+		end
+
+		local ladderTop = workspace:FindFirstChild("LadderPromptTop")
+		local topPos = getObjPos(ladderTop)
+		local prompt = ladderTop and (ladderTop:FindFirstChild("LadderPrompt") or ladderTop:FindFirstChildOfClass("ProximityPrompt"))
+		if not ladderTop or not topPos or not prompt then
+			setSleepStatus("Ladder top not found", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+
+		for _ = 1, 3 do
+			if isCancelled(cancelCheckFn) then
+				return false
+			end
+			_, myHum, myRoot = getAliveChar()
+			if not myRoot then
+				return false
+			end
+			if not isOnTreehouse(myRoot) then
+				setSleepStatus("On Ground", Color3.fromRGB(16, 185, 129))
+				return true
+			end
+
+			topPos = getObjPos(ladderTop) or topPos
+			local reached = walkToTargetPos(topPos, 5.0, 25, cancelCheckFn, "Walking to Ladder Top")
+			if not reached or isCancelled(cancelCheckFn) then
+				return false
+			end
+
+			task.wait(0.1)
+			setSleepStatus("Grabbing ladder top...", Color3.fromRGB(147, 197, 253))
+			triggerSleepPrompt(prompt, cancelCheckFn)
+
+			-- รอให้ LadderSnap ปลด Anchored ก่อน (ห้ามส่ง Move +Z ตอนยัง Anchored ไม่งั้นเกมจะยึดค้างไว้ 2 วิ)
+			local ancWait = os.clock()
+			while not isCancelled(cancelCheckFn) and (os.clock() - ancWait) < 2.2 do
+				_, myHum, myRoot = getAliveChar()
+				if myHum then myHum:Move(Vector3.zero, false) end
+				if myRoot and not myRoot.Anchored and (os.clock() - ancWait) >= 0.45 then
+					break
+				end
+				task.wait(0.05)
+			end
+
+			local climbStart = os.clock()
+			local lastY = myRoot and myRoot.Position.Y or 168
+			local lastYTime = climbStart
+			setGameSprinting(false)
+			-- ขับการปีนลงทุกเฟรมหลัง ControlModule (ล็อกหันหน้า -Z แล้วกดถอยหลัง +Z)
+			setLadderClimbDrive(Vector3.new(0, 0, 1))
+
+			while not isCancelled(cancelCheckFn) and (os.clock() - climbStart) < 20 do
+				_, myHum, myRoot = getAliveChar()
+				if not myHum or not myRoot then
+					break
+				end
+				local curY = myRoot.Position.Y
+				if curY <= 66.0 then
+					-- ถึงพื้นแล้ว -> ปิดตัวขับบันไดแล้วเดินถอยออกจากโคนบันได (+Z)
+					setLadderClimbDrive(nil)
+					myHum:MoveTo(Vector3.new(3213.8, 61.5, 108.5))
+					task.wait(0.6)
+					if myHum.Parent and myRoot.Parent then
+						myHum:MoveTo(myRoot.Position)
+					end
+					setSleepStatus("On Ground", Color3.fromRGB(16, 185, 129))
+					return true
+				end
+
+				setSleepStatus(string.format("Climbing down (Y: %d)...", math.floor(curY)), Color3.fromRGB(147, 197, 253))
+
+				if curY < lastY - 1.2 then
+					lastY = curY
+					lastYTime = os.clock()
+				elseif (os.clock() - lastYTime) > 3.5 and curY > 158 then
+					break
+				end
+				task.wait(0.08)
+			end
+
+			setLadderClimbDrive(nil)
+			if myRoot and not isOnTreehouse(myRoot) then
+				setSleepStatus("On Ground", Color3.fromRGB(16, 185, 129))
+				return true
+			end
+			task.wait(0.25)
+		end
+
+		_, _, myRoot = getAliveChar()
+		if myRoot and not isOnTreehouse(myRoot) then
+			setSleepStatus("On Ground", Color3.fromRGB(16, 185, 129))
+			return true
+		end
+		setSleepStatus("Climb down failed", Color3.fromRGB(245, 130, 125))
+		return false
+	end
+
+	function sleepSystem.goSleepNow(cancelCheckFn)
+		if currentZone ~= "Pran" then
+			return false
+		end
+		if isSleeping() then
+			setSleepStatus("Sleeping...", Color3.fromRGB(134, 239, 172))
+			return true
+		end
+
+		local onTop = sleepSystem.walkUpToTreehouse(cancelCheckFn)
+		if not onTop or isCancelled(cancelCheckFn) then
+			return false
+		end
+
+		local sleepSpot = getSleepSpot()
+		local spotPos = getObjPos(sleepSpot)
+		local prompt = sleepSpot and (sleepSpot:FindFirstChild("ProximityPrompt") or sleepSpot:FindFirstChildOfClass("ProximityPrompt"))
+		if not sleepSpot or not spotPos or not prompt then
+			setSleepStatus("SleepSpot not found", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+
+		local reached = walkToTargetPos(spotPos, 7.5, 25, cancelCheckFn, "Walking to Bed")
+		if not reached or isCancelled(cancelCheckFn) then
+			return false
+		end
+
+		task.wait(0.1)
+		setSleepStatus("Going to sleep...", Color3.fromRGB(147, 197, 253))
+		triggerSleepPrompt(prompt, cancelCheckFn)
+
+		local t0 = os.clock()
+		while not isCancelled(cancelCheckFn) and (os.clock() - t0) < 3.0 do
+			if isSleeping() then
+				setSleepStatus("Sleeping...", Color3.fromRGB(134, 239, 172))
+				return true
+			end
+			task.wait(0.1)
+		end
+
+		return isSleeping()
+	end
+
+	function sleepSystem.stopManual()
+		manualToken += 1
+		sleepSystem.manualMode = nil
+		if not autoLoopBusy then
+			setBusy(false)
+			stopAutoFarmMovement()
+		end
+		setSleepStatus("Idle", nil)
+	end
+
+	function sleepSystem.toggleManualWalkUp()
+		if sleepSystem.manualMode == "up" then
+			sleepSystem.stopManual()
+			setSleepStatus("Cancelled", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		if currentZone ~= "Pran" then
+			setSleepStatus("Forest Only (In Lobby)", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		manualToken += 1
+		local myToken = manualToken
+		sleepSystem.manualMode = "up"
+		setBusy(true)
+
+		task.spawn(function()
+			sleepSystem.walkUpToTreehouse(function()
+				return manualToken ~= myToken
+			end)
+			if manualToken == myToken then
+				sleepSystem.manualMode = nil
+				if not autoLoopBusy then
+					setBusy(false)
+					if setPranStatus and not anyAutoFarmActive() then
+						setPranStatus("Idle", Color3.fromRGB(148, 163, 184))
+					end
+				end
+			end
+		end)
+		return true
+	end
+
+	function sleepSystem.toggleManualClimbDown()
+		if sleepSystem.manualMode == "down" then
+			sleepSystem.stopManual()
+			setSleepStatus("Cancelled", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		if currentZone ~= "Pran" then
+			setSleepStatus("Forest Only (In Lobby)", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		manualToken += 1
+		local myToken = manualToken
+		sleepSystem.manualMode = "down"
+		setBusy(true)
+
+		task.spawn(function()
+			sleepSystem.climbDownFromTreehouse(function()
+				return manualToken ~= myToken
+			end)
+			if manualToken == myToken then
+				sleepSystem.manualMode = nil
+				if not autoLoopBusy then
+					setBusy(false)
+					if setPranStatus and not anyAutoFarmActive() then
+						setPranStatus("Idle", Color3.fromRGB(148, 163, 184))
+					end
+				end
+			end
+		end)
+		return true
+	end
+
+	function sleepSystem.getLiveStatus()
+		if currentZone ~= "Pran" then
+			return "Forest Only (In Lobby)", Color3.fromRGB(148, 163, 184)
+		end
+		if sleepSystem.isBusy and sleepSystem.statusText and sleepSystem.statusText ~= "Idle" then
+			return sleepSystem.statusText, sleepSystem.statusColor or Color3.fromRGB(245, 205, 110)
+		end
+		if isSleeping() then
+			return "Sleeping...", Color3.fromRGB(134, 239, 172)
+		end
+		local _, _, myRoot = getAliveChar()
+		if not myRoot then
+			return "Character not ready", Color3.fromRGB(148, 163, 184)
+		end
+		if isOnTreehouse(myRoot) then
+			return "On Treehouse", Color3.fromRGB(16, 185, 129)
+		end
+		local ladderBase = workspace:FindFirstChild("LadderPromptBase")
+		local basePos = getObjPos(ladderBase)
+		if basePos then
+			local dist = (basePos - myRoot.Position).Magnitude
+			return string.format("On Ground • Ladder %dm away", math.floor(dist)), Color3.fromRGB(148, 163, 184)
+		end
+		return "Ready", Color3.fromRGB(148, 163, 184)
+	end
+
+	function sleepSystem.startLoop()
+		task.spawn(function()
+			while isRunning do
+				if currentZone ~= "Pran" then
+					autoLoopBusy = false
+					if sleepSystem.manualMode == nil then
+						setBusy(false)
+					end
+					task.wait(1)
+					continue
+				end
+
+				local extractActive = (type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive())
+				if not state.autoSleepAtNight or extractActive then
+					autoLoopBusy = false
+					if sleepSystem.manualMode == nil and (extractActive or not state.autoSnipeTreehouse) then
+						if sleepSystem.isBusy then
+							setBusy(false)
+							setSleepStatus("Idle", nil)
+							if setPranStatus and not anyAutoFarmActive() then
+								setPranStatus("Idle", Color3.fromRGB(148, 163, 184))
+							end
+						end
+					end
+					task.wait(0.4)
+					continue
+				end
+
+				local snap = worldSystem.getSnapshot()
+				if not snap.inForest then
+					task.wait(0.5)
+					continue
+				end
+
+				if sleepSystem.manualMode ~= nil then
+					autoLoopBusy = false
+					task.wait(0.25)
+					continue
+				end
+
+				if not snap.isDay then
+					-- กลางคืน: ขึ้นห้างแล้วนอนก่อนเสมอ (หยุดยิงสัตว์บนห้างและฟาร์มพื้นล่างทันที)
+					autoLoopBusy = true
+					setBusy(true)
+
+					if isSleeping() then
+						setSleepStatus("Sleeping...", Color3.fromRGB(134, 239, 172))
+						task.wait(0.5)
+					else
+						local slept = sleepSystem.goSleepNow(function()
+							if not state.autoSleepAtNight then
+								return true
+							end
+							if sleepSystem.manualMode ~= nil then
+								return true
+							end
+							if type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive() then
+								return true
+							end
+							local s = worldSystem.getSnapshot()
+							return s.isDay == true
+						end)
+						if not slept then
+							local retryEnd = os.clock() + 2.0
+							while isRunning and state.autoSleepAtNight and os.clock() < retryEnd do
+								if isSleeping() or sleepSystem.manualMode ~= nil then break end
+								if type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive() then break end
+								local s = worldSystem.getSnapshot()
+								if s.isDay then break end
+								task.wait(0.25)
+							end
+						end
+					end
+				else
+					-- กลางวัน (Day): ตื่นนอน -> ขึ้นไปรอบนห้าง (รอเวลากลางคืน หรือเปิดยิงสัตว์บนห้างต่อได้ทันที)
+					if isSleeping() then
+						autoLoopBusy = true
+						setBusy(true)
+						setSleepStatus("Waking up...", Color3.fromRGB(147, 197, 253))
+						local rem = getSleepRemote()
+						if rem then
+							pcall(function()
+								rem:FireServer("wake")
+							end)
+						end
+						local wakeEnd = os.clock() + 2.0
+						while isRunning and isSleeping() and os.clock() < wakeEnd do
+							task.wait(0.1)
+						end
+					end
+
+					local _, _, myRoot = getAliveChar()
+					if not myRoot then
+						task.wait(0.3)
+						continue
+					end
+
+					if not isOnTreehouse(myRoot) then
+						autoLoopBusy = true
+						setBusy(true)
+						sleepSystem.walkUpToTreehouse(function()
+							if not state.autoSleepAtNight then
+								return true
+							end
+							if sleepSystem.manualMode ~= nil then
+								return true
+							end
+							if type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive() then
+								return true
+							end
+							return false
+						end)
+						task.wait(0.2)
+						continue
+					end
+
+					-- อยู่บนห้างแล้วในตอนกลางวัน:
+					-- ถ้าเปิด Snipe Animals on Treehouse ปล่อยให้ autoLoopBusy = false เพื่อให้ Snipe ยิงได้อิสระจนถึงค่ำ
+					-- ถ้าไม่ได้เปิด Snipe ให้คง setBusy(true) เพื่อกันฟาร์มพื้นล่างดึงลงจากห้าง แล้วรอจนถึงกลางคืน
+					autoLoopBusy = false
+					setBusy(true)
+					if not state.autoSnipeTreehouse then
+						setSleepStatus("Waiting on Treehouse for Night...", Color3.fromRGB(16, 185, 129))
+					end
+					task.wait(0.5)
+				end
+			end
+		end)
+
+		-- ลูปยิงสัตว์บนห้าง: เดินวน 360° รอบระเบียงห้าง แล้วยิงสัตว์ที่เห็นในระยะปืน (Body -> Head -> Skip)
+		task.spawn(function()
+			-- พิกัดรอบระเบียงห้าง (พ้นลำต้นกลาง X=3200..3227, Z=67.7..94.5 และพ้นช่องบันได X=3209..3219, Z=98.5..105.0)
+			local TREEHOUSE_PATROL_POINTS = {
+				Vector3.new(3190.0, 167.8, 59.5),  -- 1: NW มุมซ้ายบน
+				Vector3.new(3213.5, 167.8, 59.5),  -- 2: N กลางเหนือ
+				Vector3.new(3236.5, 167.8, 59.5),  -- 3: NE มุมขวาบน
+				Vector3.new(3236.5, 167.8, 81.0),  -- 4: E กลางขวา
+				Vector3.new(3236.5, 167.8, 107.2), -- 5: SE มุมขวาล่าง
+				Vector3.new(3213.5, 167.8, 107.2), -- 6: S กลางใต้ (ริมระเบียง พ้นช่องบันได)
+				Vector3.new(3190.0, 167.8, 107.2), -- 7: SW มุมซ้ายล่าง
+				Vector3.new(3190.0, 167.8, 81.0),  -- 8: W กลางซ้าย
+			}
+			local wpIndex = nil
+			local wpLastDist = math.huge
+			local wpProgressAt = 0
+			local snipeSkipMap = {}
+			local snipeBusy = false
+			local snipeCtx = {}
+			local curTarget, curHum, curRoot = nil, nil, nil
+			local lastHp, bodyMiss, headMiss = 0, 0, 0
+			local pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
+
+			local function pickNearestWaypoint(pos)
+				local bestIdx, bestD = 1, math.huge
+				for i, p in ipairs(TREEHOUSE_PATROL_POINTS) do
+					local d = Vector3.new(p.X - pos.X, 0, p.Z - pos.Z).Magnitude
+					if d < bestD then
+						bestD = d
+						bestIdx = i
+					end
+				end
+				return bestIdx
+			end
+
+			local function clearTarget()
+				curTarget, curHum, curRoot = nil, nil, nil
+				bodyMiss, headMiss = 0, 0
+				pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
+				snipeCtx.preferAimPart = "body"
+			end
+
+			local function findVisibleAnimalFromTreehouse(char, originPos, maxRange, canPierce)
+				local now = os.clock()
+				local bestA, bestH, bestR, bestPart = nil, nil, nil, "body"
+				local bestDist = maxRange
+				local function scanFolder(folder, onlyTiger)
+					if not folder then return end
+					for _, child in ipairs(folder:GetChildren()) do
+						if child:IsA("Model") and (not onlyTiger or isTigerAnimalModel(child)) then
+							local skipUntil = snipeSkipMap[child]
+							if (not skipUntil or now >= skipUntil) and isAnimalSelected(child) then
+								local h = child:FindFirstChildOfClass("Humanoid")
+								local r = h and h.Health > 0 and getModelRoot(child)
+								if r then
+									local d = (r.Position - originPos).Magnitude
+									if d <= bestDist then
+										if gunCombat.hasClearLOS(char, originPos, child, r.Position, canPierce) then
+											bestDist = d
+											bestA, bestH, bestR, bestPart = child, h, r, "body"
+										else
+											local th = child:FindFirstChild("Head")
+											local headPos = (th and th:IsA("BasePart")) and th.Position or (r.Position + Vector3.new(0, 1.1, 0))
+											if gunCombat.hasClearLOS(char, originPos, child, headPos, canPierce) then
+												bestDist = d
+												bestA, bestH, bestR, bestPart = child, h, r, "head"
+											end
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+				scanFolder(workspace:FindFirstChild("Animals"), false)
+				scanFolder(workspace:FindFirstChild("Beasts"), true)
+				return bestA, bestH, bestR, bestPart
+			end
+
+			while isRunning do
+				local extractActive = (type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive())
+				if currentZone ~= "Pran" or not state.autoSnipeTreehouse or extractActive then
+					if snipeBusy then
+						snipeBusy = false
+						clearTarget()
+						if not autoLoopBusy and sleepSystem.manualMode == nil and (not state.autoSleepAtNight or extractActive or currentZone ~= "Pran") then
+							setBusy(false)
+						end
+						stopAutoFarmMovement()
+					end
+					task.wait(0.4)
+					continue
+				end
+
+				-- ถ้าระบบนอน (Auto Sleep) เข้าสู่ช่วงกลางคืน หรือกำลังขึ้น/ลงห้าง ให้หลีกทางทันที
+				if state.autoSleepAtNight then
+					local snap = worldSystem.getSnapshot()
+					if not snap.isDay then
+						clearTarget()
+						task.wait(0.2)
+						continue
+					end
+				end
+
+				if autoLoopBusy or sleepSystem.manualMode ~= nil or isSleeping() or killAuraEngaged or autoEatEngaged or isCharacterPossessed() then
+					clearTarget()
+					task.wait(0.2)
+					continue
+				end
+
+				local char, myHum, myRoot = getAliveChar()
+				if not char or not myHum or not myRoot then
+					clearTarget()
+					task.wait(0.3)
+					continue
+				end
+
+				snipeBusy = true
+				setBusy(true)
+
+				-- 1. ถ้ายังอยู่พื้นล่าง ให้ปีนขึ้นห้างก่อน
+				if not isOnTreehouse(myRoot) then
+					clearTarget()
+					sleepSystem.walkUpToTreehouse(function()
+						if not state.autoSnipeTreehouse or autoLoopBusy or sleepSystem.manualMode ~= nil then
+							return true
+						end
+						if state.autoSleepAtNight then
+							local s = worldSystem.getSnapshot()
+							if not s.isDay then
+								return true
+							end
+						end
+						return false
+					end)
+					task.wait(0.2)
+					continue
+				end
+
+				-- 2. ถือปืนที่เลือกไว้
+				local gunName = ensureSelectedGunWeapon()
+				local gunTool = gunName and findToolByName(gunName, false) or nil
+				if not gunTool or not gunCombat.isGun(gunTool) or not gunCombat.hasAmmo(gunTool) then
+					clearTarget()
+					setSleepStatus("Snipe: Need Gun & Ammo!", Color3.fromRGB(245, 145, 130))
+					if setPranStatus then setPranStatus("Treehouse Snipe: Need Gun/Ammo!", Color3.fromRGB(245, 145, 130)) end
+					task.wait(0.6)
+					continue
+				end
+				if gunTool.Parent ~= char then
+					equipToolAndWait(myHum, gunTool, function()
+						if not state.autoSnipeTreehouse or autoLoopBusy or sleepSystem.manualMode ~= nil then
+							return false
+						end
+						if state.autoSleepAtNight then
+							local s = worldSystem.getSnapshot()
+							if not s.isDay then
+								return false
+							end
+						end
+						return true
+					end)
+				end
+
+				local now = os.clock()
+				local headPart = char:FindFirstChild("Head")
+				local originPos = (headPart or myRoot).Position
+				local _, _, cfg = gunCombat.getAmmoStatus(gunTool)
+				local shotCfg = type(cfg.Shot) == "table" and cfg.Shot or {}
+				local maxShootRange = math.max(40, (tonumber(shotCfg.Range) or 400) - 10)
+				local canPierce = (shotCfg.Pierce == true)
+
+				-- ตรวจเป้าหมายเดิมว่ายังมีชีวิตและมองเห็นได้หรือไม่
+				if curTarget then
+					if not curTarget.Parent or not curHum or not curHum.Parent or curHum.Health <= 0 or not curRoot or not curRoot.Parent then
+						clearTarget()
+					else
+						if curHum.Health < lastHp then
+							lastHp = curHum.Health
+							bodyMiss, headMiss = 0, 0
+							pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
+						elseif pendingShotAt ~= nil then
+							local isDuoTool = gunCombat.isDuoGun(gunTool)
+							local checkDelay = isDuoTool and 0.30 or 0.38
+							local missLimit = isDuoTool and 2 or 1
+							if (now - pendingShotAt) >= checkDelay then
+								local missed = (curHum.Health >= (pendingShotHp or lastHp))
+								local shotPart = pendingShotPart or snipeCtx.preferAimPart or "body"
+								pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
+								if missed then
+									if shotPart == "body" then
+										bodyMiss += 1
+										if bodyMiss >= missLimit then
+											snipeCtx.preferAimPart = "head"
+										end
+									else
+										headMiss += 1
+										if headMiss >= missLimit then
+											snipeSkipMap[curTarget] = now + 15
+											clearTarget()
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+
+				-- ถ้ายังไม่มีเป้าหมาย ให้หาสัตว์ที่มองเห็นชัดจากจุดปัจจุบันบนห้าง
+				if not curTarget then
+					local a, h, r, aimPart = findVisibleAnimalFromTreehouse(char, originPos, maxShootRange, canPierce)
+					if a and h and r then
+						curTarget, curHum, curRoot = a, h, r
+						lastHp = h.Health
+						bodyMiss, headMiss = 0, 0
+						pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
+						snipeCtx.preferAimPart = aimPart or "body"
+					end
+				end
+
+				if curTarget and curRoot and curRoot.Parent then
+					-- ยืนนิ่งบนห้างแล้วยิง (ไม่เดินตกจากห้างเด็ดขาด!)
+					local aimPos = curRoot.Position
+					if snipeCtx.preferAimPart == "head" then
+						local th = curTarget:FindFirstChild("Head")
+						aimPos = (th and th:IsA("BasePart")) and th.Position or (curRoot.Position + Vector3.new(0, 1.1, 0))
+					end
+					if gunCombat.hasClearLOS(char, originPos, curTarget, aimPos, canPierce) then
+						setGameSprinting(false)
+						myHum:MoveTo(myRoot.Position)
+						local species = getAnimalSpeciesName(curTarget)
+						local res, _, firedNow, partUsed = gunCombat.stepGunCombat(snipeCtx, char, myHum, myRoot, gunTool, curTarget, curRoot, false, "Snipe " .. species)
+						if res == "reloading" then
+							setSleepStatus("Snipe: Reloading...", Color3.fromRGB(245, 205, 110))
+						else
+							setSleepStatus(string.format("Sniping %s (%dm)", species, math.floor((curRoot.Position - originPos).Magnitude)), Color3.fromRGB(134, 239, 172))
+							if firedNow then
+								pendingShotAt = now
+								pendingShotHp = curHum.Health
+								pendingShotPart = partUsed or snipeCtx.preferAimPart or "body"
+							end
+						end
+					else
+						-- มุมนี้โดนบังแล้ว -> เคลียร์เป้าหมายแล้วเดินวนไปจุดถัดไปบนห้าง
+						clearTarget()
+					end
+				else
+					-- เดินวนรอบระเบียงห้าง 360° เพื่อหามุมยิงสัตว์รอบๆ ป่า (เริ่มจากจุดใกล้ตัวที่สุด จะได้ไม่เดินผ่าต้นไม้กลางห้าง)
+					if not wpIndex then
+						wpIndex = pickNearestWaypoint(myRoot.Position)
+						wpLastDist = math.huge
+						wpProgressAt = now
+					end
+					local wp = TREEHOUSE_PATROL_POINTS[wpIndex]
+					local flatDist = Vector3.new(wp.X - myRoot.Position.X, 0, wp.Z - myRoot.Position.Z).Magnitude
+					if flatDist <= 3.8 then
+						wpIndex = (wpIndex % #TREEHOUSE_PATROL_POINTS) + 1
+						wp = TREEHOUSE_PATROL_POINTS[wpIndex]
+						wpLastDist = math.huge
+						wpProgressAt = now
+					elseif flatDist < wpLastDist - 1.0 then
+						wpLastDist = flatDist
+						wpProgressAt = now
+					elseif (now - wpProgressAt) >= 3.5 then
+						-- ติดขอบ/มุม -> ขยับไปจุดถัดไปทันที
+						wpIndex = (wpIndex % #TREEHOUSE_PATROL_POINTS) + 1
+						wp = TREEHOUSE_PATROL_POINTS[wpIndex]
+						wpLastDist = math.huge
+						wpProgressAt = now
+					end
+					setGameSprinting(false)
+					myHum:MoveTo(wp)
+					setSleepStatus(string.format("Patrolling Treehouse (%d/%d)...", wpIndex, #TREEHOUSE_PATROL_POINTS), Color3.fromRGB(147, 197, 253))
+					if setPranStatus then
+						setPranStatus(string.format("Treehouse Snipe: Patrol %d/%d", wpIndex, #TREEHOUSE_PATROL_POINTS), Color3.fromRGB(130, 225, 165))
+					end
+				end
+
+				task.wait(0.08)
+			end
+		end)
+	end
+end
+
+-- ==========================================
 -- ระบบ Anti-AFK + Auto Rejoin / Rejoin Forest (via Lobby)
 -- ==========================================
 local antiAfkRejoin = {}
@@ -6845,6 +8022,10 @@ local function cleanup()
 	farmBusy.dig = false
 	farmBusy.chop = false
 	autoEatEngaged = false
+	sleepSystem.isBusy = false
+	if type(sleepSystem.stopManual) == "function" then
+		sleepSystem.stopManual()
+	end
 	state.autoHeal = false
 	state.autoEatCooked = false
 	state.killAura = false
@@ -6861,6 +8042,9 @@ local function cleanup()
 	state.autoExitPreBoss = false
 	state.autoExitOnBloodMoon = false
 	state.autoExitOnSecondLife = false
+	state.autoSleepAtNight = false
+	state.autoClimbDownDawn = true
+	state.autoSnipeTreehouse = false
 	state.autoFarmAnimals = false
 	state.autoFarmMonsters = false
 	state.autoFarmBosses = false
@@ -6881,6 +8065,9 @@ local function cleanup()
 	end)
 	pcall(function()
 		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_AuraRing")
+	end)
+	pcall(function()
+		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_LadderClimb")
 	end)
 	campfireMarkers.cleanup()
 	npcEsp.cleanup()
@@ -7137,7 +8324,7 @@ local function buildPranHubUI()
 	pillLabel.Parent = togglePill
 
 	local function refreshActivityIndicators()
-		local active = anyAutoFarmActive() or state.killAura or state.autoRollPerk or state.autoJoinForest
+		local active = anyAutoFarmActive() or state.killAura or state.autoRollPerk or state.autoJoinForest or state.autoSleepAtNight or state.autoSnipeTreehouse or sleepSystem.isBusy
 		local col = active and THEME.Accent or THEME.Blue
 		tweenObj(pillDot, 0.2, { BackgroundColor3 = col })
 		tweenObj(pillStroke, 0.2, { Color = active and THEME.AccentDark or THEME.Border })
@@ -7415,7 +8602,7 @@ local function buildPranHubUI()
 	navHolder.Parent = sidebar
 
 	local navLayout = Instance.new("UIListLayout")
-	navLayout.Padding = UDim.new(0, 4)
+	navLayout.Padding = UDim.new(0, 3)
 	navLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	navLayout.Parent = navHolder
 
@@ -7629,7 +8816,7 @@ local function buildPranHubUI()
 		local navBtn = Instance.new("TextButton")
 		navBtn.Name = "Tab_" .. tabKey
 		navBtn.LayoutOrder = order
-		navBtn.Size = UDim2.new(1, 0, 0, 30)
+		navBtn.Size = UDim2.new(1, 0, 0, 26)
 		navBtn.BackgroundColor3 = THEME.SidebarBg
 		navBtn.BorderSizePixel = 0
 		navBtn.AutoButtonColor = false
@@ -7639,8 +8826,8 @@ local function buildPranHubUI()
 		addCorner(navBtn, 8)
 
 		local indicator = Instance.new("Frame")
-		indicator.Size = UDim2.new(0, 3, 0, 18)
-		indicator.Position = UDim2.new(0, 4, 0.5, -9)
+		indicator.Size = UDim2.new(0, 3, 0, 16)
+		indicator.Position = UDim2.new(0, 4, 0.5, -8)
 		indicator.BackgroundColor3 = THEME.Accent
 		indicator.BorderSizePixel = 0
 		indicator.Visible = false
@@ -7926,13 +9113,14 @@ local function buildPranHubUI()
 		return row, pill
 	end
 
-	-- สร้าง 6 หน้าหลัก (Farm, Combat, Cook, Visuals, World, Lobby)
+	-- สร้าง 7 หน้าหลัก (Farm, Combat, Cook, Visuals, World, Lobby, Sleep)
 	local farmPage = createPage("Farm", "Farm", "Auto Farm", "Animal filter & 5 auto farm modes", 1)
 	local combatPage = createPage("Combat", "Combat", "Combat & Weapons", "Combat weapon, kill aura & auto skill", 2)
 	local cookPage = createPage("Cook", "Cook", "Cooking & Food", "Auto roast, campfire lighting & auto eat", 3)
 	local visualsPage = createPage("Visuals", "Visuals", "Visuals & Utility", "ESP overlays, survival & config", 4)
 	local worldPage = createPage("World", "World", "World & Extract", "Day/Night status, boss forecast & auto extract", 5)
 	local lobbyPage = createPage("Lobby", "Lobby", "Lobby Automation", "Auto join forest, perk gacha & codes", 6)
+	local sleepPage = createPage("Sleep", "Sleep", "Sleep & Treehouse", "Walk up to treehouse & auto sleep at night", 7)
 
 	for tabKey, info in pairs(tabEntries) do
 		table.insert(connections, info.btn.Activated:Connect(function()
@@ -8020,6 +9208,78 @@ local function buildPranHubUI()
 		farmSwitches.Mine = createSwitchRow(farmCard, "Auto Mine Ore", "Uses Pickaxe until rock breaks", state.autoMineOre, 3, function(v)
 			setActiveFarmMode("Mine", v)
 		end)
+
+		-- ตัวเลือกเสริมของ Auto Mine Ore: ตีแบบปกติ vs เดินเข้าไปตีตรงกลางข้างในหิน
+		do
+			local mineModeBar = Instance.new("Frame")
+			mineModeBar.Name = "MineOreModeBar"
+			mineModeBar.LayoutOrder = 4
+			mineModeBar.Size = UDim2.new(1, 0, 0, 30)
+			mineModeBar.BackgroundColor3 = THEME.InputBg
+			mineModeBar.BorderSizePixel = 0
+			mineModeBar.ZIndex = 9
+			mineModeBar.Parent = farmCard
+			addCorner(mineModeBar, 8)
+			addStroke(mineModeBar, THEME.BorderSoft, 1, 0)
+
+			local mmPad = Instance.new("UIPadding")
+			mmPad.PaddingTop = UDim.new(0, 3)
+			mmPad.PaddingBottom = UDim.new(0, 3)
+			mmPad.PaddingLeft = UDim.new(0, 3)
+			mmPad.PaddingRight = UDim.new(0, 3)
+			mmPad.Parent = mineModeBar
+
+			local mmLayout = Instance.new("UIListLayout")
+			mmLayout.FillDirection = Enum.FillDirection.Horizontal
+			mmLayout.Padding = UDim.new(0, 4)
+			mmLayout.SortOrder = Enum.SortOrder.LayoutOrder
+			mmLayout.Parent = mineModeBar
+
+			local MINE_MODES = {
+				{ key = "Normal", label = "Mine: Normal (ปกติ)" },
+				{ key = "Center", label = "Mine: Inside Center (ในหิน)" },
+			}
+			local mmBtns = {}
+
+			local function refreshMineModeBtns()
+				for _, m in ipairs(MINE_MODES) do
+					local b = mmBtns[m.key]
+					if b then
+						local active = (state.mineOreMode == m.key)
+						tweenObj(b, 0.14, {
+							BackgroundColor3 = active and THEME.Blue or THEME.InputBg,
+							TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary,
+						})
+					end
+				end
+			end
+
+			for i, m in ipairs(MINE_MODES) do
+				local b = Instance.new("TextButton")
+				b.Name = "MineMode_" .. m.key
+				b.LayoutOrder = i
+				b.Size = UDim2.new(0.5, -2, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.Text = m.label
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 11
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = mineModeBar
+				addCorner(b, 6)
+				mmBtns[m.key] = b
+
+				table.insert(connections, b.Activated:Connect(function()
+					state.mineOreMode = m.key
+					refreshMineModeBtns()
+					configManager.save()
+				end))
+			end
+			refreshMineModeBtns()
+			table.insert(resetUICallbacks, refreshMineModeBtns)
+		end
 	end
 	buildFarmTab()
 
@@ -8230,8 +9490,8 @@ local function buildPranHubUI()
 
 		local auraSwitch = createSwitchRow(
 			auraCard,
-			"Kill Aura (Monsters)",
-			"Ground: Melee • Flying: Gun (auto-switches)",
+			"Kill Aura (Monsters & Bandits)",
+			"Ghosts, Bosses & Bandits • Ground: Melee • Flying: Gun",
 			state.killAura,
 			1,
 			function(v)
@@ -10724,6 +11984,144 @@ local function buildPranHubUI()
 	end
 	buildLobbyTab()
 
+	-- ==========================================
+	-- แท็บ 7: SLEEP (เดินขึ้นห้าง + นอนอัตโนมัติตอนกลางคืน)
+	-- ==========================================
+	local function buildSleepTab()
+		-- การ์ด 1: Treehouse (ห้าง)
+		local treeCard = createSectionCard(sleepPage, "Treehouse (ห้าง)", "FOREST", 1)
+
+		local walkUpBtn = Instance.new("TextButton")
+		walkUpBtn.Name = "WalkUpTreehouseBtn"
+		walkUpBtn.LayoutOrder = 1
+		walkUpBtn.Size = UDim2.new(1, 0, 0, 34)
+		walkUpBtn.BackgroundColor3 = THEME.AccentDark
+		walkUpBtn.BorderSizePixel = 0
+		walkUpBtn.AutoButtonColor = false
+		walkUpBtn.Text = "Walk Up to Treehouse (เดินขึ้นห้าง)"
+		walkUpBtn.TextColor3 = THEME.TextPrimary
+		walkUpBtn.TextSize = 13
+		walkUpBtn.ZIndex = 10
+		applyFont(walkUpBtn, "Bold")
+		walkUpBtn.Parent = treeCard
+		addCorner(walkUpBtn, 8)
+		addStroke(walkUpBtn, THEME.Accent, 1, 0.35)
+
+		local climbDownBtn = Instance.new("TextButton")
+		climbDownBtn.Name = "ClimbDownTreehouseBtn"
+		climbDownBtn.LayoutOrder = 2
+		climbDownBtn.Size = UDim2.new(1, 0, 0, 34)
+		climbDownBtn.BackgroundColor3 = THEME.ControlBg
+		climbDownBtn.BorderSizePixel = 0
+		climbDownBtn.AutoButtonColor = false
+		climbDownBtn.Text = "Climb Down (ลงจากห้าง)"
+		climbDownBtn.TextColor3 = THEME.TextPrimary
+		climbDownBtn.TextSize = 13
+		climbDownBtn.ZIndex = 10
+		applyFont(climbDownBtn, "SemiBold")
+		climbDownBtn.Parent = treeCard
+		addCorner(climbDownBtn, 8)
+		addStroke(climbDownBtn, THEME.BorderSoft, 1, 0)
+
+		local sleepStatusLbl = Instance.new("TextLabel")
+		sleepStatusLbl.Name = "SleepStatusLabel"
+		sleepStatusLbl.LayoutOrder = 3
+		sleepStatusLbl.Size = UDim2.new(1, 0, 0, 18)
+		sleepStatusLbl.BackgroundTransparency = 1
+		sleepStatusLbl.Text = "Status: Ready"
+		sleepStatusLbl.TextColor3 = THEME.TextSecondary
+		sleepStatusLbl.TextSize = 11
+		sleepStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+		sleepStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		sleepStatusLbl.ZIndex = 10
+		applyFont(sleepStatusLbl, "Medium")
+		sleepStatusLbl.Parent = treeCard
+
+		local function refreshTreeButtons()
+			if not walkUpBtn.Parent or not climbDownBtn.Parent then
+				return
+			end
+			if sleepSystem.manualMode == "up" then
+				walkUpBtn.Text = "Stop Walking Up... (กดเพื่อหยุด)"
+				walkUpBtn.BackgroundColor3 = Color3.fromRGB(165, 52, 52)
+			else
+				walkUpBtn.Text = "Walk Up to Treehouse (เดินขึ้นห้าง)"
+				walkUpBtn.BackgroundColor3 = THEME.AccentDark
+			end
+			if sleepSystem.manualMode == "down" then
+				climbDownBtn.Text = "Stop Climbing Down... (กดเพื่อหยุด)"
+				climbDownBtn.BackgroundColor3 = Color3.fromRGB(165, 52, 52)
+			else
+				climbDownBtn.Text = "Climb Down (ลงจากห้าง)"
+				climbDownBtn.BackgroundColor3 = THEME.ControlBg
+			end
+		end
+
+		table.insert(connections, walkUpBtn.Activated:Connect(function()
+			sleepSystem.toggleManualWalkUp()
+			refreshTreeButtons()
+			refreshActivityIndicators()
+		end))
+
+		table.insert(connections, climbDownBtn.Activated:Connect(function()
+			sleepSystem.toggleManualClimbDown()
+			refreshTreeButtons()
+			refreshActivityIndicators()
+		end))
+
+		-- การ์ด 2: Sleep Automation
+		local autoSleepCard = createSectionCard(sleepPage, "Sleep Automation", "AUTO", 2)
+
+		local autoSleepSwitch = createSwitchRow(
+			autoSleepCard,
+			"Auto Sleep",
+			"Day: Go up Treehouse (wait or snipe) • Night: Sleep first",
+			state.autoSleepAtNight,
+			1,
+			function(val)
+				state.autoSleepAtNight = val
+				configManager.save()
+				refreshActivityIndicators()
+			end
+		)
+
+		-- การ์ด 3: Treehouse Hunting (เดินวนยิงสัตว์บนห้าง 360°)
+		local snipeCard = createSectionCard(sleepPage, "Treehouse Hunting (ยิงสัตว์บนห้าง)", "GUN", 3)
+
+		local snipeTreeSwitch = createSwitchRow(
+			snipeCard,
+			"Snipe Animals on Treehouse",
+			"Patrols 360° around treehouse deck & snipes filtered animals",
+			state.autoSnipeTreehouse,
+			1,
+			function(val)
+				state.autoSnipeTreehouse = val
+				configManager.save()
+				refreshActivityIndicators()
+			end
+		)
+
+		table.insert(resetUICallbacks, function()
+			autoSleepSwitch.setValue(state.autoSleepAtNight)
+			snipeTreeSwitch.setValue(state.autoSnipeTreehouse)
+			refreshTreeButtons()
+		end)
+
+		-- อัปเดตสถานะระยะบันได/บนห้าง/การนอนแบบเรียลไทม์
+		task.spawn(function()
+			while isRunning do
+				if sleepStatusLbl and sleepStatusLbl.Parent then
+					local text, col = sleepSystem.getLiveStatus()
+					sleepStatusLbl.Text = "Status: " .. tostring(text)
+					sleepStatusLbl.TextColor3 = col or THEME.TextSecondary
+					refreshTreeButtons()
+				end
+				task.wait(0.35)
+			end
+		end)
+	end
+	buildSleepTab()
+
 	-- เปิดแท็บเริ่มต้นตามโซนปัจจุบันอัตโนมัติ (Lobby -> Lobby, Forest -> Farm)
 	setActiveTab(currentZone == "Lobby" and "Lobby" or "Farm")
 	refreshActivityIndicators()
@@ -10789,3 +12187,4 @@ startAutoRollPerkLoop()
 lobbyShop.startLoop()
 survivalTools.startAll()
 worldSystem.startAll()
+sleepSystem.startLoop()
