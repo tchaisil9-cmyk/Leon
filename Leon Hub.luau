@@ -630,9 +630,22 @@ local function clearObstacleConns()
 end
 
 local function shouldPassObstacles()
-	-- เปิดเดินทะลุต้นไม้/หินเฉพาะตอนผู้ใช้กดเปิดเองเท่านั้น
-	-- (ไม่เปิดอัตโนมัติตอนฟาร์มอีกแล้ว เพราะเซิร์ฟเวอร์เห็นตัวละครอยู่ในต้นไม้/หินแล้วดึงกลับที่เดิม)
-	return state.passObstaclesManual == true
+	if state.passObstaclesManual then
+		return true
+	end
+	if currentZone ~= "Pran" then
+		return false
+	end
+	-- ยกเว้นหมวด Sleep (ไม่เปิดเดินทะลุต้นไม้/หินตอนใช้โหมดนอน/ห้าง)
+	if sleepSystem.isBusy or state.autoSleepAtNight or state.autoSnipeTreehouse then
+		return false
+	end
+	return state.autoFarmAnimals
+		or state.autoFarmMonsters
+		or state.autoFarmBosses
+		or state.autoDigChests
+		or state.autoChopWood
+		or state.autoMineOre
 end
 
 local setPassObstaclesBtnVisual -- ผูกหลังสร้างปุ่ม UI
@@ -945,26 +958,32 @@ local function isTigerAnimalModel(model)
 		return false
 	end
 	local lowerName = string.lower(model.Name)
-	return lowerName == "tiger"
-		and string.find(lowerName, "saming", 1, true) == nil
-		and string.find(lowerName, "suea", 1, true) == nil
+	if string.find(lowerName, "saming", 1, true) ~= nil
+		or string.find(lowerName, "suea", 1, true) ~= nil
+		or model:GetAttribute("Phase") ~= nil
+	then
+		return false
+	end
+	local sp = model:GetAttribute("Species")
+	if type(sp) == "string" and string.lower(sp) == "tiger" then
+		return true
+	end
+	return lowerName == "tiger" or string.find(lowerName, "tiger", 1, true) ~= nil
 end
 
 local function forEachAliveMonster(callback)
 	local seen = {}
-	local function visitFolder(folder, skipTigers)
+	local function visitFolder(folder)
 		if not folder then
 			return true
 		end
 		for _, desc in ipairs(folder:GetDescendants()) do
 			if desc:IsA("Humanoid") and desc.Health > 0 then
 				local model = desc.Parent
-				if model and model:IsA("Model") and not seen[model] then
-					if not (skipTigers and isTigerAnimalModel(model)) then
-						seen[model] = true
-						if callback(model, desc, folder) == false then
-							return false
-						end
+				if model and model:IsA("Model") and not seen[model] and not isTigerAnimalModel(model) then
+					seen[model] = true
+					if callback(model, desc, folder) == false then
+						return false
 					end
 				end
 			end
@@ -972,10 +991,10 @@ local function forEachAliveMonster(callback)
 		return true
 	end
 
-	if not visitFolder(workspace:FindFirstChild("Ghosts"), false) then
+	if not visitFolder(workspace:FindFirstChild("Ghosts")) then
 		return
 	end
-	if not visitFolder(workspace:FindFirstChild("Beasts"), true) then
+	if not visitFolder(workspace:FindFirstChild("Beasts")) then
 		return
 	end
 	for _, child in ipairs(workspace:GetChildren()) do
@@ -1042,7 +1061,7 @@ local function applyMonsterESP(humanoid, containerFolder)
 		return
 	end
 	local model = humanoid.Parent
-	if not model or not model:IsA("Model") or trackedMonsters[model] then
+	if not model or not model:IsA("Model") or trackedMonsters[model] or isTigerAnimalModel(model) then
 		return
 	end
 	if humanoid.Health <= 0 then
@@ -1926,6 +1945,43 @@ local function stopAutoFarmMovement()
 	end
 end
 
+-- หลบต้นไม้/ก้อนหินด้านหน้าอัตโนมัติ (เมื่อไม่ได้เปิดเดินทะลุ เพื่อไม่ให้ชนค้างและไม่โดนเซิร์ฟเวอร์ดึงกลับ)
+local function steerAroundObstacle(char, myRoot, flatTo)
+	if shouldPassObstacles() or flatTo.Magnitude < 2.5 then
+		return flatTo
+	end
+	local dir = flatTo.Unit
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { char }
+	params.RespectCanCollide = true
+
+	local origin = myRoot.Position + Vector3.new(0, 0.3, 0)
+	local fwdHit = workspace:Raycast(origin, dir * 5.5, params)
+	if not fwdHit or math.abs(fwdHit.Normal.Y) >= 0.65 then
+		return flatTo
+	end
+
+	-- ลองเช็กซ้าย-ขวา (45° และ 75°) แล้วเลือกด้านที่โล่งกว่า
+	local bestDir = nil
+	local bestClear = 0
+	for _, angDeg in ipairs({ 45, -45, 75, -75 }) do
+		local rad = math.rad(angDeg)
+		local ca, sa = math.cos(rad), math.sin(rad)
+		local cand = Vector3.new(dir.X * ca - dir.Z * sa, 0, dir.X * sa + dir.Z * ca).Unit
+		local h = workspace:Raycast(origin, cand * 8.5, params)
+		local clearDist = h and h.Distance or 9.0
+		if clearDist > bestClear then
+			bestClear = clearDist
+			bestDir = cand
+		end
+	end
+	if bestDir and bestClear >= 3.0 then
+		return bestDir * math.min(flatTo.Magnitude, 10)
+	end
+	return flatTo
+end
+
 -- ตรวจว่ามีขอบพื้น/ขั้นบันไดดินขวางอยู่ตรงหน้าแข้งหรือไม่ (แก้ติดขอบบล็อกแบบในรูป)
 local function isStepLedgeAhead(char, myRoot, flatDir)
 	if flatDir.Magnitude < 0.1 then
@@ -1947,7 +2003,7 @@ local function isStepLedgeAhead(char, myRoot, flatDir)
 	return false
 end
 
--- กระโดดข้ามขอบพื้นอย่างมั่นใจ (ไม่ติดค้าง JumpStateDisabled จากตอนฟัน)
+-- กระโดดข้ามขอบพื้นอย่างมั่นใจ (ไม่ติดค้าง JumpStateDisabled จากตอนฟัน/วิ่ง)
 local function triggerSafeJump(char, myHum)
 	if not char or not myHum or not myHum.Parent then
 		return false
@@ -2008,6 +2064,9 @@ local function stepChaseMovement(ctx, char, myHum, myRoot, targetPos, leadVel, s
 			local side = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
 			local sign = ((math.floor(now) % 2) == 0) and 1 or -1
 			dest = dest + side * (5 * sign)
+		elseif not shouldPassObstacles() then
+			local steered = steerAroundObstacle(char, myRoot, Vector3.new(dest.X - myPos.X, 0, dest.Z - myPos.Z))
+			dest = Vector3.new(myPos.X + steered.X, dest.Y, myPos.Z + steered.Z)
 		end
 		setChaseDriveTarget(dest, 0.35)
 	end
@@ -2023,20 +2082,40 @@ local function stepChaseMovement(ctx, char, myHum, myRoot, targetPos, leadVel, s
 		end
 	end
 
-	-- เปิด Sprint ตามท่าวิ่งปกติของเกม (ซิงก์ใหม่ถ้า WalkSpeed ตกหลังรีโหลดหรือหยุดเดิน)
+	-- เปิด Sprint ตามท่าวิ่งปกติของเกม
+	-- ถ้าเปิดสแตมิน่าไม่จำกัด ให้สลับพักเดินสั้น ๆ ระหว่างวิ่งระยะไกล (วิ่ง 5.5 วิ / เดินพัก 2.2 วิ) เพื่อไม่ให้ความเร็วเฉลี่ยเกินเกณฑ์ปกติจนโดนดึงกลับ
 	local exhausted = (localPlayer:GetAttribute("SprintExhausted") == true)
 	local isAttacking = (char:GetAttribute("Attacking") ~= nil)
 	if exhausted then
 		ctx.wasExhausted = true
+		ctx.sprintBurstStart = nil
+		setGameSprinting(false)
 	elseif not isAttacking then
-		if not isScriptSprinting then
-			setGameSprinting(true)
-			ctx.lastSprintReassert = now
-		elseif ctx.wasExhausted or (myHum.WalkSpeed < 18.5 and horizSpeed > 1.5 and (now - (ctx.lastSprintReassert or 0)) >= 0.85) then
-			ctx.wasExhausted = false
-			ctx.lastSprintReassert = now
-			isScriptSprinting = false
-			setGameSprinting(true)
+		if state.infiniteStamina then
+			if ctx.sprintRestUntil and now < ctx.sprintRestUntil then
+				setGameSprinting(false)
+			else
+				ctx.sprintRestUntil = nil
+				if not isScriptSprinting then
+					ctx.sprintBurstStart = now
+					setGameSprinting(true)
+				elseif ctx.sprintBurstStart and (now - ctx.sprintBurstStart) >= 5.5 then
+					ctx.sprintBurstStart = nil
+					ctx.sprintRestUntil = now + 2.2
+					setGameSprinting(false)
+				end
+			end
+		else
+			ctx.sprintRestUntil = nil
+			ctx.sprintBurstStart = nil
+			if not isScriptSprinting then
+				ctx.wasExhausted = false
+				setGameSprinting(true)
+			elseif ctx.wasExhausted then
+				ctx.wasExhausted = false
+				isScriptSprinting = false
+				setGameSprinting(true)
+			end
 		end
 	end
 
@@ -2059,6 +2138,9 @@ local DEFAULT_ANIMAL_SPECIES = {
 }
 
 local function getAnimalSpeciesName(animal)
+	if isTigerAnimalModel(animal) then
+		return "Tiger"
+	end
 	return animal:GetAttribute("Species") or animal.Name
 end
 
@@ -3784,11 +3866,24 @@ local function startMonsterKillAuraLoop()
 		local wasInCombat = false
 		local kaCtx = {}
 		local lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
+		local lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
+		local lastWeaponMode = nil -- "Gun" | "Melee"
+		local lastWeaponSwitchAt = 0
+
+		local function isPretaTarget(m)
+			return m ~= nil and string.find(string.lower(m.Name), "preta", 1, true) ~= nil
+		end
+
+		local function isTargetAlive(m, h, r)
+			return m ~= nil and m.Parent ~= nil and h ~= nil and h.Parent ~= nil and h.Health > 0 and r ~= nil and r.Parent ~= nil
+		end
 
 		while isRunning do
 			if not state.killAura then
 				killAuraEngaged = false
 				lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
+				lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
+				lastWeaponMode = nil
 				if wasInCombat then
 					wasInCombat = false
 					if not anyAutoFarmActive() then
@@ -3812,8 +3907,10 @@ local function startMonsterKillAuraLoop()
 				continue
 			end
 
+			local now = os.clock()
 			local detectRange = tonumber(state.killAuraRange) or 20
 			local bestMonster, bestHum, bestRoot, bestDist = nil, nil, nil, detectRange
+			local bestCloseMelee, bestCloseHum, bestCloseRoot, bestCloseDist = nil, nil, nil, math.min(10, detectRange)
 			local bestFly, bestFlyHum, bestFlyRoot, bestFlyDist = nil, nil, nil, 140
 			local myPos = myRoot.Position
 
@@ -3830,11 +3927,19 @@ local function startMonsterKillAuraLoop()
 							bestFlyHum = hum
 							bestFlyRoot = root
 						end
-					elseif d <= bestDist then
-						bestDist = d
-						bestMonster = model
-						bestHum = hum
-						bestRoot = root
+					else
+						if not isPretaTarget(model) and d <= bestCloseDist then
+							bestCloseDist = d
+							bestCloseMelee = model
+							bestCloseHum = hum
+							bestCloseRoot = root
+						end
+						if d <= bestDist then
+							bestDist = d
+							bestMonster = model
+							bestHum = hum
+							bestRoot = root
+						end
 					end
 				end
 				return true
@@ -3852,6 +3957,12 @@ local function startMonsterKillAuraLoop()
 							local bRoot = getModelRoot(bModel)
 							if bRoot then
 								local d = (bRoot.Position - myPos).Magnitude
+								if d <= bestCloseDist then
+									bestCloseDist = d
+									bestCloseMelee = bModel
+									bestCloseHum = desc
+									bestCloseRoot = bRoot
+								end
 								if d <= bestDist then
 									bestDist = d
 									bestMonster = bModel
@@ -3871,7 +3982,7 @@ local function startMonsterKillAuraLoop()
 
 			-- รักษาล็อกตัวบินเดิมไว้จนกว่าจะยิงตาย (ไม่ปล่อยหลุดตอนมันบินขึ้นสูงเกินระยะ Aura)
 			if lockedFlying then
-				if not lockedFlying.Parent or not lockedFlyingHum or not lockedFlyingHum.Parent or lockedFlyingHum.Health <= 0 or not lockedFlyingRoot or not lockedFlyingRoot.Parent then
+				if not isTargetAlive(lockedFlying, lockedFlyingHum, lockedFlyingRoot) then
 					lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
 				else
 					local ld = (lockedFlyingRoot.Position - myPos).Magnitude
@@ -3881,39 +3992,93 @@ local function startMonsterKillAuraLoop()
 				end
 			end
 
+			-- ตรวจสอบเป้าหมายที่ล็อกค้างไว้ (ป้องกันการสลับเป้าหมาย + สลับมีด/ปืนรัวๆ ระหว่างผีเปรต/เสือสมิง กับผีตัวเล็ก)
+			if lockedTarget then
+				if not isTargetAlive(lockedTarget, lockedTargetHum, lockedTargetRoot) then
+					lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
+				else
+					local curLockedDist = (lockedTargetRoot.Position - myPos).Magnitude
+					local maxLeash = isPretaTarget(lockedTarget) and 90
+						or (isFlyingTarget(lockedTarget, lockedTargetRoot, lockedTargetHum) and 800)
+						or (detectRange + 14)
+					if curLockedDist > maxLeash then
+						lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
+					end
+				end
+			end
+
 			local forceFarGun = false
-			-- ลำดับความสำคัญ: ตัวพื้นประชิดมาก (<= 12m) ตีก่อน -> ไม่งั้นล็อกยิงตัวบินให้ตาย -> ไม่งั้นตัวพื้นในระยะ -> ไม่งั้นกองโจรระยะไกล
-			if bestMonster and bestDist <= math.min(12, detectRange) then
-				-- เคลียร์ตัวประชิดก่อน
+			local chosenModel, chosenHum, chosenRoot, chosenDist = nil, nil, nil, math.huge
+
+			-- ลำดับความสำคัญแบบมี Hysteresis (กันสลับมีด-ปืนรัวๆ):
+			-- 1) ถ้ากำลังตีตัวประชิดด้วยมีดอยู่แล้ว ให้ล็อกตัวเดิมไว้จนกว่าจะตายหรือหนีไกล > 16m
+			if lockedTarget and not isPretaTarget(lockedTarget) and not isFlyingTarget(lockedTarget, lockedTargetRoot, lockedTargetHum)
+				and lastWeaponMode == "Melee"
+				and (lockedTargetRoot.Position - myPos).Magnitude <= 16
+			then
+				chosenModel, chosenHum, chosenRoot = lockedTarget, lockedTargetHum, lockedTargetRoot
+				chosenDist = (lockedTargetRoot.Position - myPos).Magnitude
+			-- 2) ถ้ามีมอนสเตอร์พื้น (ไม่ใช่ผีเปรต) เข้ามาประชิดตัวมาก (<= 10m) ให้เคลียร์ตัวประชิดก่อน
+			elseif bestCloseMelee and bestCloseRoot then
+				chosenModel, chosenHum, chosenRoot, chosenDist = bestCloseMelee, bestCloseHum, bestCloseRoot, bestCloseDist
+			-- 3) ถ้ามีเป้าหมายที่ล็อกไว้แล้ว (เช่น ผีเปรตตอนกำลังถอยยิงที่ 46-58m หรือเสือสมิง) ให้ล็อกต่อไปจนตาย ไม่โดนผีตัวเล็กที่อยู่ไกล 15-30m แย่งเป้าสลับมีด-ปืนรัวๆ
+			elseif lockedTarget and lockedTargetRoot then
+				chosenModel, chosenHum, chosenRoot = lockedTarget, lockedTargetHum, lockedTargetRoot
+				chosenDist = (lockedTargetRoot.Position - myPos).Magnitude
+				if isFlyingTarget(chosenModel, chosenRoot, chosenHum) then
+					forceFarGun = true
+				end
+			-- 4) ล็อกตัวบินเดิม / ตัวบินใหม่
 			elseif lockedFlying and lockedFlyingRoot then
-				bestMonster = lockedFlying
-				bestHum = lockedFlyingHum
-				bestRoot = lockedFlyingRoot
-				bestDist = (lockedFlyingRoot.Position - myPos).Magnitude
+				chosenModel, chosenHum, chosenRoot = lockedFlying, lockedFlyingHum, lockedFlyingRoot
+				chosenDist = (lockedFlyingRoot.Position - myPos).Magnitude
 				forceFarGun = true
 			elseif bestFly and bestFlyRoot then
 				lockedFlying, lockedFlyingHum, lockedFlyingRoot = bestFly, bestFlyHum, bestFlyRoot
-				bestMonster = bestFly
-				bestHum = bestFlyHum
-				bestRoot = bestFlyRoot
-				bestDist = bestFlyDist
+				chosenModel, chosenHum, chosenRoot, chosenDist = bestFly, bestFlyHum, bestFlyRoot, bestFlyDist
 				forceFarGun = true
-			elseif not bestMonster and farBandit and farBanditRoot then
-				bestMonster = farBandit
-				bestHum = farBanditHum
-				bestRoot = farBanditRoot
-				bestDist = farBanditDist
+			-- 5) มอนสเตอร์พื้นในระยะ detectRange
+			elseif bestMonster and bestRoot then
+				chosenModel, chosenHum, chosenRoot, chosenDist = bestMonster, bestHum, bestRoot, bestDist
+			-- 6) กองโจรระยะไกล
+			elseif farBandit and farBanditRoot then
+				chosenModel, chosenHum, chosenRoot, chosenDist = farBandit, farBanditHum, farBanditRoot, farBanditDist
 				forceFarGun = true
 			end
 
+			bestMonster, bestHum, bestRoot, bestDist = chosenModel, chosenHum, chosenRoot, chosenDist
+
 			if bestMonster and bestRoot then
+				lockedTarget, lockedTargetHum, lockedTargetRoot = bestMonster, bestHum, bestRoot
 				killAuraEngaged = true
 				wasInCombat = true
 
+				local isPreta = isPretaTarget(bestMonster)
 				local samingP = gunCombat.getSamingPhase(bestMonster)
-				local kaForcedMode = forceFarGun and "Gun"
-					or (samingP >= 2 and bestDist > 20 and "Gun")
-					or nil
+				local kaForcedMode = nil
+				if forceFarGun or isPreta then
+					kaForcedMode = "Gun"
+				elseif samingP == 1 then
+					kaForcedMode = "Melee"
+				elseif samingP >= 2 then
+					-- เสือสมิง เฟส 2-3: ใช้ Hysteresis 14m / 26m + คูลดาวน์สลับอาวุธ 1.5 วิ (กันสลับมีด-ปืนรัวๆ ตรงเส้น 20m)
+					if lastWeaponMode == "Gun" then
+						if bestDist <= 14 and (now - lastWeaponSwitchAt) >= 1.5 then
+							kaForcedMode = "Melee"
+						else
+							kaForcedMode = "Gun"
+						end
+					elseif lastWeaponMode == "Melee" then
+						if bestDist >= 26 and (now - lastWeaponSwitchAt) >= 1.5 then
+							kaForcedMode = "Gun"
+						else
+							kaForcedMode = "Melee"
+						end
+					else
+						kaForcedMode = (bestDist > 20) and "Gun" or "Melee"
+					end
+				end
+
 				local tool, equipMode = equipWeaponForTarget(
 					myHum,
 					bestMonster,
@@ -3922,6 +4087,14 @@ local function startMonsterKillAuraLoop()
 					function() return state.killAura end,
 					kaForcedMode
 				)
+
+				if tool then
+					local curMode = gunCombat.isGun(tool) and "Gun" or "Melee"
+					if curMode ~= lastWeaponMode then
+						lastWeaponMode = curMode
+						lastWeaponSwitchAt = now
+					end
+				end
 
 				if tool and gunCombat.isGun(tool) then
 					if tool.Parent == char and bestMonster.Parent and bestRoot.Parent and myRoot.Parent then
@@ -3948,9 +4121,9 @@ local function startMonsterKillAuraLoop()
 					local canSwing = (curDist <= 6.8) and (heightDiff <= 2.8) and (not stepAhead or curDist <= 3.8)
 					if canSwing then
 						skillHelper.tryUseSkills(kaCtx, char, tool)
-						local now = os.clock()
-						if now - lastActivateTime >= 0.16 then
-							lastActivateTime = now
+						local swingNow = os.clock()
+						if swingNow - lastActivateTime >= 0.16 then
+							lastActivateTime = swingNow
 							pcall(function()
 								tool:Activate()
 							end)
@@ -3969,6 +4142,8 @@ local function startMonsterKillAuraLoop()
 
 				task.wait(0.05)
 			else
+				lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
+				lastWeaponMode = nil
 				killAuraEngaged = false
 				if wasInCombat then
 					wasInCombat = false
@@ -6945,6 +7120,62 @@ do
 	sleepSystem.manualMode = nil -- nil | "up" | "down"
 	sleepSystem.statusText = "Idle"
 	sleepSystem.statusColor = nil
+	sleepSystem.onAutoSleepChanged = nil
+
+	local MAX_SLEEPS_PER_RUN = 4
+	local sleepRun = { jobId = game.JobId, count = 0, limitReached = false, lastCountedAt = 0 }
+	pcall(function()
+		local env = (type(getgenv) == "function" and getgenv()) or _G
+		if type(env) == "table" then
+			if type(env.LeonHub_SleepRun) == "table" and env.LeonHub_SleepRun.jobId == game.JobId then
+				sleepRun = env.LeonHub_SleepRun
+			else
+				env.LeonHub_SleepRun = sleepRun
+			end
+		end
+	end)
+
+	local function recordSleepUsed()
+		local now = os.clock()
+		if (now - (sleepRun.lastCountedAt or 0)) < 15 then
+			return
+		end
+		sleepRun.lastCountedAt = now
+		sleepRun.count = math.min(MAX_SLEEPS_PER_RUN, (sleepRun.count or 0) + 1)
+		if sleepRun.count >= MAX_SLEEPS_PER_RUN then
+			sleepRun.limitReached = true
+		end
+	end
+
+	local function isSleepLimitReached()
+		return sleepRun.limitReached == true or (sleepRun.count or 0) >= MAX_SLEEPS_PER_RUN
+	end
+
+	local function findRifleTool()
+		local function isRifleCandidate(t)
+			if not t or not t:IsA("Tool") then return false end
+			if not gunCombat.isGun(t) or gunCombat.isDuoGun(t) then return false end
+			local ln = string.lower(t.Name)
+			if string.find(ln, "rifle", 1, true) ~= nil then
+				return true
+			end
+			local cfg = gunCombat.getConfig(t.Name)
+			return type(cfg) == "table" and cfg.AmmoAttr == "Ammo_Rifle"
+		end
+		local char = localPlayer.Character
+		if char then
+			for _, c in ipairs(char:GetChildren()) do
+				if isRifleCandidate(c) then return c end
+			end
+		end
+		local bp = localPlayer:FindFirstChildOfClass("Backpack")
+		if bp then
+			for _, c in ipairs(bp:GetChildren()) do
+				if isRifleCandidate(c) then return c end
+			end
+		end
+		return nil
+	end
 
 	local manualToken = 0
 	local autoLoopBusy = false
@@ -7487,13 +7718,19 @@ do
 			return sleepSystem.statusText, sleepSystem.statusColor or Color3.fromRGB(245, 205, 110)
 		end
 		if isSleeping() then
-			return "Sleeping...", Color3.fromRGB(134, 239, 172)
+			return string.format("Sleeping (%d/%d)...", sleepRun.count or 0, MAX_SLEEPS_PER_RUN), Color3.fromRGB(134, 239, 172)
 		end
 		local _, _, myRoot = getAliveChar()
 		if not myRoot then
 			return "Character not ready", Color3.fromRGB(148, 163, 184)
 		end
+		if isSleepLimitReached() and not state.autoSnipeTreehouse then
+			return string.format("Sleep Limit Reached (%d/%d)", sleepRun.count or MAX_SLEEPS_PER_RUN, MAX_SLEEPS_PER_RUN), Color3.fromRGB(251, 191, 36)
+		end
 		if isOnTreehouse(myRoot) then
+			if (sleepRun.count or 0) > 0 then
+				return string.format("On Treehouse (Slept %d/%d)", sleepRun.count, MAX_SLEEPS_PER_RUN), Color3.fromRGB(16, 185, 129)
+			end
 			return "On Treehouse", Color3.fromRGB(16, 185, 129)
 		end
 		local ladderBase = workspace:FindFirstChild("LadderPromptBase")
@@ -7506,10 +7743,72 @@ do
 	end
 
 	function sleepSystem.startLoop()
+		-- ฟัง Sleep Remote เพื่อนับจำนวนวันที่นอนจริง ("fade") และตรวจข้อความแจ้งว่านอนครบ 4 วันแล้ว ("say")
+		local sleepRem = getSleepRemote()
+		if sleepRem and sleepRem:IsA("RemoteEvent") then
+			table.insert(connections, sleepRem.OnClientEvent:Connect(function(action, msg)
+				if not isRunning then return end
+				if action == "fade" then
+					recordSleepUsed()
+				elseif action == "say" and type(msg) == "string" then
+					local lm = string.lower(msg)
+					local isDaytimeOnlyMsg = (string.find(lm, "night", 1, true) ~= nil or string.find(lm, "กลางคืน", 1, true) ~= nil)
+						and string.find(lm, "limit", 1, true) == nil
+						and string.find(lm, "4", 1, true) == nil
+						and string.find(lm, "ครบ", 1, true) == nil
+					if not isDaytimeOnlyMsg and (
+						string.find(lm, "limit", 1, true) ~= nil
+						or string.find(lm, "max", 1, true) ~= nil
+						or string.find(lm, "no more", 1, true) ~= nil
+						or string.find(lm, "cannot sleep", 1, true) ~= nil
+						or string.find(lm, "can't sleep", 1, true) ~= nil
+						or string.find(lm, "already slept", 1, true) ~= nil
+						or string.find(lm, "4", 1, true) ~= nil
+						or string.find(lm, "ครบ", 1, true) ~= nil
+						or string.find(lm, "เต็ม", 1, true) ~= nil
+						or string.find(lm, "ไม่ได้แล้ว", 1, true) ~= nil
+					) then
+						sleepRun.count = MAX_SLEEPS_PER_RUN
+						sleepRun.limitReached = true
+					end
+				end
+			end))
+		end
+
+		local function disableAutoSleepLimitReached()
+			state.autoSleepAtNight = false
+			autoLoopBusy = false
+			if sleepSystem.manualMode == nil and not state.autoSnipeTreehouse then
+				setBusy(false)
+			end
+			syncPassObstacles()
+			configManager.save()
+			if type(sleepSystem.onAutoSleepChanged) == "function" then
+				pcall(sleepSystem.onAutoSleepChanged, false)
+			end
+			setSleepStatus(string.format("Sleep Done (%d/%d) • Auto Sleep OFF", sleepRun.count or MAX_SLEEPS_PER_RUN, MAX_SLEEPS_PER_RUN), Color3.fromRGB(251, 191, 36))
+			if setPranStatus then
+				setPranStatus(string.format("Auto Sleep OFF (%d/%d nights)", sleepRun.count or MAX_SLEEPS_PER_RUN, MAX_SLEEPS_PER_RUN), Color3.fromRGB(251, 191, 36))
+			end
+		end
+
 		task.spawn(function()
+			local nightFailStreak = 0
+			local wasSleepingFlag = isSleeping()
+
 			while isRunning do
+				local nowSleeping = isSleeping()
+				if wasSleepingFlag and not nowSleeping then
+					local sCheck = worldSystem.getSnapshot()
+					if sCheck.isDay then
+						recordSleepUsed()
+					end
+				end
+				wasSleepingFlag = nowSleeping
+
 				if currentZone ~= "Pran" then
 					autoLoopBusy = false
+					nightFailStreak = 0
 					if sleepSystem.manualMode == nil then
 						setBusy(false)
 					end
@@ -7517,9 +7816,18 @@ do
 					continue
 				end
 
+				-- ถ้านอนครบ 4 วันต่อรอบแล้ว -> ปิด Auto Sleep อัตโนมัติ ไม่ขึ้นไปนอนซ้ำอีก
+				if state.autoSleepAtNight and isSleepLimitReached() then
+					nightFailStreak = 0
+					disableAutoSleepLimitReached()
+					task.wait(0.5)
+					continue
+				end
+
 				local extractActive = (type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive())
 				if not state.autoSleepAtNight or extractActive then
 					autoLoopBusy = false
+					nightFailStreak = 0
 					if sleepSystem.manualMode == nil and (extractActive or not state.autoSnipeTreehouse) then
 						if sleepSystem.isBusy then
 							setBusy(false)
@@ -7551,11 +7859,12 @@ do
 					setBusy(true)
 
 					if isSleeping() then
-						setSleepStatus("Sleeping...", Color3.fromRGB(134, 239, 172))
+						nightFailStreak = 0
+						setSleepStatus(string.format("Sleeping (%d/%d)...", sleepRun.count or 0, MAX_SLEEPS_PER_RUN), Color3.fromRGB(134, 239, 172))
 						task.wait(0.5)
 					else
 						local slept = sleepSystem.goSleepNow(function()
-							if not state.autoSleepAtNight then
+							if not state.autoSleepAtNight or isSleepLimitReached() then
 								return true
 							end
 							if sleepSystem.manualMode ~= nil then
@@ -7567,9 +7876,24 @@ do
 							local s = worldSystem.getSnapshot()
 							return s.isDay == true
 						end)
-						if not slept then
+						if slept then
+							nightFailStreak = 0
+						else
+							-- ถ้าอยู่บนห้างแล้วพยายามนอนตอนกลางคืนไม่สำเร็จติดต่อกัน 3 ครั้ง (เช่น นอนครบ 4 วันตั้งแต่ก่อนรันสคริปต์) -> ถือว่าครบแล้วและปิด Auto Sleep
+							local _, _, chkRoot = getAliveChar()
+							local sNow = worldSystem.getSnapshot()
+							if chkRoot and isOnTreehouse(chkRoot) and not sNow.isDay and not isSleeping() then
+								nightFailStreak += 1
+								if nightFailStreak >= 3 then
+									sleepRun.count = MAX_SLEEPS_PER_RUN
+									sleepRun.limitReached = true
+									disableAutoSleepLimitReached()
+									task.wait(0.5)
+									continue
+								end
+							end
 							local retryEnd = os.clock() + 2.0
-							while isRunning and state.autoSleepAtNight and os.clock() < retryEnd do
+							while isRunning and state.autoSleepAtNight and not isSleepLimitReached() and os.clock() < retryEnd do
 								if isSleeping() or sleepSystem.manualMode ~= nil then break end
 								if type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive() then break end
 								local s = worldSystem.getSnapshot()
@@ -7580,6 +7904,7 @@ do
 					end
 				else
 					-- กลางวัน (Day): ตื่นนอน -> ขึ้นไปรอบนห้าง (รอเวลากลางคืน หรือเปิดยิงสัตว์บนห้างต่อได้ทันที)
+					nightFailStreak = 0
 					if isSleeping() then
 						autoLoopBusy = true
 						setBusy(true)
@@ -7596,6 +7921,12 @@ do
 						end
 					end
 
+					if isSleepLimitReached() then
+						disableAutoSleepLimitReached()
+						task.wait(0.5)
+						continue
+					end
+
 					local _, _, myRoot = getAliveChar()
 					if not myRoot then
 						task.wait(0.3)
@@ -7606,7 +7937,7 @@ do
 						autoLoopBusy = true
 						setBusy(true)
 						sleepSystem.walkUpToTreehouse(function()
-							if not state.autoSleepAtNight then
+							if not state.autoSleepAtNight or isSleepLimitReached() then
 								return true
 							end
 							if sleepSystem.manualMode ~= nil then
@@ -7627,7 +7958,7 @@ do
 					autoLoopBusy = false
 					setBusy(true)
 					if not state.autoSnipeTreehouse then
-						setSleepStatus("Waiting on Treehouse for Night...", Color3.fromRGB(16, 185, 129))
+						setSleepStatus(string.format("Waiting on Treehouse (%d/%d)...", sleepRun.count or 0, MAX_SLEEPS_PER_RUN), Color3.fromRGB(16, 185, 129))
 					end
 					task.wait(0.5)
 				end
@@ -7773,13 +8104,12 @@ do
 					continue
 				end
 
-				-- 2. ถือปืนที่เลือกไว้
-				local gunName = ensureSelectedGunWeapon()
-				local gunTool = gunName and findToolByName(gunName, false) or nil
-				if not gunTool or not gunCombat.isGun(gunTool) or not gunCombat.hasAmmo(gunTool) then
+				-- 2. บังคับใช้ปืนไรเฟิล (Rifle) เท่านั้นสำหรับ Snipe บนห้าง
+				local gunTool = findRifleTool()
+				if not gunTool or not gunCombat.hasAmmo(gunTool) then
 					clearTarget()
-					setSleepStatus("Snipe: Need Gun & Ammo!", Color3.fromRGB(245, 145, 130))
-					if setPranStatus then setPranStatus("Treehouse Snipe: Need Gun/Ammo!", Color3.fromRGB(245, 145, 130)) end
+					setSleepStatus("Snipe: Need Rifle & Ammo!", Color3.fromRGB(245, 145, 130))
+					if setPranStatus then setPranStatus("Treehouse Snipe: Need Rifle/Ammo!", Color3.fromRGB(245, 145, 130)) end
 					task.wait(0.6)
 					continue
 				end
@@ -7806,7 +8136,7 @@ do
 				local maxShootRange = math.max(800, tonumber(shotCfg.Range) or 800)
 				local canPierce = (shotCfg.Pierce == true)
 
-				-- ตรวจเป้าหมายเดิมว่ายังมีชีวิตและมองเห็นได้หรือไม่
+				-- ตรวจเป้าหมายเดิมว่ายังมีชีวิตและเช็กผลกระสุนนัดก่อนว่ายิงโดนจริงหรือไม่ (กันยิงทิ้งเปลืองกระสุน)
 				if curTarget then
 					if not curTarget.Parent or not curHum or not curHum.Parent or curHum.Health <= 0 or not curRoot or not curRoot.Parent then
 						clearTarget()
@@ -7816,25 +8146,25 @@ do
 							bodyMiss, headMiss = 0, 0
 							pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
 						elseif pendingShotAt ~= nil then
-							local isDuoTool = gunCombat.isDuoGun(gunTool)
-							local checkDelay = isDuoTool and 0.30 or 0.38
-							local missLimit = isDuoTool and 2 or 1
-							if (now - pendingShotAt) >= checkDelay then
+							if (now - pendingShotAt) >= 0.42 then
 								local missed = (curHum.Health >= (pendingShotHp or lastHp))
 								local shotPart = pendingShotPart or snipeCtx.preferAimPart or "body"
 								pendingShotAt, pendingShotHp, pendingShotPart = nil, nil, nil
 								if missed then
-									if shotPart == "body" then
-										bodyMiss += 1
-										if bodyMiss >= missLimit then
+									if shotPart == "body" and bodyMiss == 0 then
+										bodyMiss = 1
+										local th = curTarget:FindFirstChild("Head")
+										local headPos = (th and th:IsA("BasePart")) and th.Position or (curRoot.Position + Vector3.new(0, 1.1, 0))
+										if gunCombat.hasClearLOS(char, originPos, curTarget, headPos, canPierce) then
 											snipeCtx.preferAimPart = "head"
+										else
+											snipeSkipMap[curTarget] = now + 18
+											clearTarget()
 										end
 									else
 										headMiss += 1
-										if headMiss >= missLimit then
-											snipeSkipMap[curTarget] = now + 15
-											clearTarget()
-										end
+										snipeSkipMap[curTarget] = now + 18
+										clearTarget()
 									end
 								end
 							end
@@ -7865,15 +8195,20 @@ do
 						setGameSprinting(false)
 						myHum:MoveTo(myRoot.Position)
 						local species = getAnimalSpeciesName(curTarget)
-						local res, _, firedNow, partUsed = gunCombat.stepGunCombat(snipeCtx, char, myHum, myRoot, gunTool, curTarget, curRoot, false, "Snipe " .. species)
-						if res == "reloading" then
-							setSleepStatus("Snipe: Reloading...", Color3.fromRGB(245, 205, 110))
+						-- รอเช็กว่านัดก่อนหน้ายิงโดนก่อน ค่อยยิงนัดถัดไป (ไม่ยิงรัวทิ้งเวลาโดนบังหรือยิงไม่เข้า)
+						if pendingShotAt ~= nil then
+							setSleepStatus(string.format("Sniping %s (%dm) • Hit Check", species, math.floor((curRoot.Position - originPos).Magnitude)), Color3.fromRGB(134, 239, 172))
 						else
-							setSleepStatus(string.format("Sniping %s (%dm)", species, math.floor((curRoot.Position - originPos).Magnitude)), Color3.fromRGB(134, 239, 172))
-							if firedNow then
-								pendingShotAt = now
-								pendingShotHp = curHum.Health
-								pendingShotPart = partUsed or snipeCtx.preferAimPart or "body"
+							local res, _, firedNow, partUsed = gunCombat.stepGunCombat(snipeCtx, char, myHum, myRoot, gunTool, curTarget, curRoot, false, "Snipe " .. species)
+							if res == "reloading" then
+								setSleepStatus("Snipe: Reloading Rifle...", Color3.fromRGB(245, 205, 110))
+							else
+								setSleepStatus(string.format("Sniping %s (%dm) [Rifle]", species, math.floor((curRoot.Position - originPos).Magnitude)), Color3.fromRGB(134, 239, 172))
+								if firedNow then
+									pendingShotAt = now
+									pendingShotHp = curHum.Health
+									pendingShotPart = partUsed or snipeCtx.preferAimPart or "body"
+								end
 							end
 						end
 					else
@@ -9218,21 +9553,26 @@ local function buildLeonHubUI()
 	end
 
 	-- ==========================================
-	-- ระบบแท็บ 7 แท็บ (Horizontal Pill Nav) + 2-Column Page Builder
+	-- ระบบแท็บแยกตามโซน:
+	-- Lobby -> หน้าแรก (Home), ล็อบบี้ (Lobby), ตั้งค่า (Settings)
+	-- ป่า (Pran) -> ฟาร์ม (Farm), ต่อสู้ (Combat), ESP, โลก (World), ตั้งค่า (Settings)
 	-- ==========================================
-	local TAB_DEFS = {
+	local TAB_DEFS = (currentZone == "Lobby") and {
 		{ id = "Home", i18nKey = "tab_Home" },
+		{ id = "Lobby", i18nKey = "tab_Lobby" },
+		{ id = "Settings", i18nKey = "tab_Settings" },
+	} or {
 		{ id = "Farm", i18nKey = "tab_Farm" },
 		{ id = "Combat", i18nKey = "tab_Combat" },
 		{ id = "ESP", i18nKey = "tab_ESP" },
-		{ id = "Lobby", i18nKey = "tab_Lobby" },
 		{ id = "World", i18nKey = "tab_World" },
 		{ id = "Settings", i18nKey = "tab_Settings" },
 	}
+	local defaultTabId = (currentZone == "Lobby") and "Home" or "Farm"
 	local tabButtons = {}
 	local tabStrokes = {}
 	local tabPages = {}
-	local currentTabId = "Home"
+	local currentTabId = defaultTabId
 
 	local function refreshTabStyles()
 		for _, def in ipairs(TAB_DEFS) do
@@ -9252,8 +9592,8 @@ local function buildLeonHubUI()
 	table.insert(themeRefreshCallbacks, refreshTabStyles)
 
 	local function setActiveTab(tabId)
-		if not tabPages[tabId] then
-			tabId = "Home"
+		if not tabPages[tabId] or not tabButtons[tabId] then
+			tabId = defaultTabId
 		end
 		currentTabId = tabId
 		state.activeTab = tabId
@@ -10386,12 +10726,18 @@ local function buildLeonHubUI()
 
 		local autoSleepSwitch = createSwitchRow(treeCard, "lbl_autosleep", "Day: Up Treehouse • Night: Sleep first", state.autoSleepAtNight, 3, function(v)
 			state.autoSleepAtNight = v
+			syncPassObstacles()
 			configManager.save()
 			refreshActivityIndicators()
 		end, true)
+		sleepSystem.onAutoSleepChanged = function(v)
+			autoSleepSwitch.setValue(v == true)
+			refreshActivityIndicators()
+		end
 
 		local snipeTreeSwitch = createSwitchRow(treeCard, "lbl_snipe", "Patrols 360° on deck & snipes animals", state.autoSnipeTreehouse, 4, function(v)
 			state.autoSnipeTreehouse = v
+			syncPassObstacles()
 			configManager.save()
 			refreshActivityIndicators()
 		end, true)
@@ -12556,7 +12902,7 @@ local function buildLeonHubUI()
 	applyTheme(state.themeName, true)
 	applyLanguage(state.language, true)
 	refreshAllThaiTextSizes()
-	setActiveTab("Home")
+	setActiveTab(defaultTabId)
 	refreshActivityIndicators()
 
 	-- อัปเดตรายชื่ออาวุธและจำนวนอาหารปรุงสุกอัตโนมัติเมื่อเก็บ/เปลี่ยนไอเทม
