@@ -1,5 +1,5 @@
 local SCRIPT_ID = "LeonHub_Script"
-local SCRIPT_VERSION = "v1.1"
+local SCRIPT_VERSION = "v1.2"
 local env = (type(getgenv) == "function" and getgenv()) or _G
 
 -- ปิดและล้างการทำงานของรอบเก่าทั้งหมดก่อนหากรันซ้ำ
@@ -9467,7 +9467,7 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 end))
 
 -- ==========================================
--- สร้าง UI โฉมใหม่ (Leon Hub v1.1 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
+-- สร้าง UI โฉมใหม่ (Leon Hub v1.2 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
 -- ==========================================
 local function buildLeonHubUI()
 	local TweenService = game:GetService("TweenService")
