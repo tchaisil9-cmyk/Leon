@@ -14,17 +14,64 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 
-local localPlayer = Players.LocalPlayer
-local playerGui = localPlayer:WaitForChild("PlayerGui")
-
--- ลบ UI เก่าออกเผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
-local oldGui = playerGui:FindFirstChild("LeonHub_UI")
-if oldGui then
-	oldGui:Destroy()
+-- รอเกมและ LocalPlayer โหลดเสร็จก่อน (แก้ปัญหามือถือบางเครื่องรันเร็วเกินไปแล้ว LocalPlayer เป็น nil)
+if not game:IsLoaded() then
+	pcall(function() game.Loaded:Wait() end)
 end
-local oldMarkers = playerGui:FindFirstChild("LeonHub_Markers")
-if oldMarkers then
-	oldMarkers:Destroy()
+local localPlayer = Players.LocalPlayer
+while not localPlayer do
+	task.wait(0.1)
+	localPlayer = Players.LocalPlayer
+end
+local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 15)
+
+-- เลือก Container วาง UI ที่ปลอดภัยสุดสำหรับมือถือ/Delta (gethui -> CoreGui -> PlayerGui)
+local function getSafeGuiParent()
+	if type(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and typeof(hui) == "Instance" then
+			return hui
+		end
+	end
+	local okCg, cg = pcall(function() return game:GetService("CoreGui") end)
+	if okCg and typeof(cg) == "Instance" then
+		local okTest = pcall(function() return cg.Name end)
+		if okTest then
+			return cg
+		end
+	end
+	return playerGui or localPlayer:FindFirstChildOfClass("PlayerGui")
+end
+
+-- require แบบมี timeout กันค้างถาวรบนมือถือ/Delta บางรุ่น
+local function safeRequire(mod, timeoutSec)
+	if not mod or not mod:IsA("ModuleScript") then
+		return nil
+	end
+	local done = false
+	local result = nil
+	task.spawn(function()
+		local ok, res = pcall(require, mod)
+		if ok then
+			result = res
+		end
+		done = true
+	end)
+	local deadline = os.clock() + (timeoutSec or 0.45)
+	while not done and os.clock() < deadline do
+		task.wait(0.03)
+	end
+	return done and result or nil
+end
+
+-- ลบ UI เก่าออกทั้งใน gethui/CoreGui และ PlayerGui เผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
+for _, container in ipairs({ getSafeGuiParent(), playerGui }) do
+	if typeof(container) == "Instance" then
+		local oldGui = container:FindFirstChild("LeonHub_UI")
+		if oldGui then pcall(function() oldGui:Destroy() end) end
+		local oldMarkers = container:FindFirstChild("LeonHub_Markers")
+		if oldMarkers then pcall(function() oldMarkers:Destroy() end) end
+	end
 end
 
 -- ตรวจจับโซนปัจจุบัน (Lobby vs Pran)
@@ -53,7 +100,7 @@ pcall(function()
 	local combat = systems and systems:FindFirstChild("Combat")
 	local swordConfigMod = combat and combat:FindFirstChild("SwordConfig")
 	if swordConfigMod then
-		local cfg = require(swordConfigMod)
+		local cfg = safeRequire(swordConfigMod, 0.45)
 		if type(cfg) == "table" then
 			swordConfigTable = cfg
 			if type(cfg.Tools) == "table" then
@@ -70,7 +117,7 @@ pcall(function()
 	local mobile = systems and systems:FindFirstChild("Mobile")
 	local mod = mobile and mobile:FindFirstChild("MobileActions")
 	if mod then
-		mobileActions = require(mod)
+		mobileActions = safeRequire(mod, 0.45)
 	end
 end)
 
@@ -114,7 +161,7 @@ pcall(function()
 	local gacha = perks and perks:FindFirstChild("Gacha")
 	local cfgMod = gacha and gacha:FindFirstChild("GachaConfig")
 	if cfgMod then
-		local cfg = require(cfgMod)
+		local cfg = safeRequire(cfgMod, 0.45)
 		if type(cfg) == "table" then
 			if type(cfg.Cost) == "table" and tonumber(cfg.Cost.SoulOrbs) then
 				perkGachaCfg.SingleCost = tonumber(cfg.Cost.SoulOrbs)
@@ -563,7 +610,7 @@ do
 	end
 end
 
-configManager.load()
+pcall(configManager.load)
 
 local connections = {}
 local trackedMonsters = {} -- [Model] = { highlight = Highlight, conns = { RBXScriptConnection } }
@@ -1177,9 +1224,10 @@ do
 		if markerGui and markerGui.Parent then
 			return markerGui
 		end
-		local existing = playerGui:FindFirstChild("LeonHub_Markers")
+		local guiParent = getSafeGuiParent()
+		local existing = guiParent and guiParent:FindFirstChild("LeonHub_Markers")
 		if existing then
-			existing:Destroy()
+			pcall(function() existing:Destroy() end)
 		end
 		markerGui = Instance.new("ScreenGui")
 		markerGui.Name = "LeonHub_Markers"
@@ -1187,7 +1235,9 @@ do
 		markerGui.IgnoreGuiInset = true
 		markerGui.DisplayOrder = 4
 		markerGui.Enabled = state.campfireESP
-		markerGui.Parent = playerGui
+		if not pcall(function() markerGui.Parent = guiParent end) and playerGui then
+			markerGui.Parent = playerGui
+		end
 		return markerGui
 	end
 
@@ -1800,7 +1850,7 @@ local function updateAllCampfireESPVisibility()
 	end
 end
 
-campfireMarkers.init()
+pcall(campfireMarkers.init)
 
 -- สแกนแคมป์ไฟที่เพิ่ง stream เข้ามาใหม่เป็นระยะ (เบา ไม่กินเฟรม)
 task.spawn(function()
@@ -2231,7 +2281,7 @@ do
 		local combat = systems and systems:FindFirstChild("Combat")
 		local mod = combat and combat:FindFirstChild("GunConfig")
 		if mod then
-			gunConfigMod = require(mod)
+			gunConfigMod = safeRequire(mod, 0.45)
 		end
 	end)
 
@@ -6422,7 +6472,7 @@ do
 		local crafting = systems and systems:FindFirstChild("Crafting")
 		local rc = crafting and crafting:FindFirstChild("RoastConfig")
 		if rc then
-			roastConfig = require(rc)
+			roastConfig = safeRequire(rc, 0.45)
 		end
 	end)
 
@@ -6700,12 +6750,12 @@ do
 		local worldFolder = systems and systems:FindFirstChild("World")
 		local wc = worldFolder and worldFolder:FindFirstChild("WorldConfig")
 		if wc then
-			worldConfig = require(wc)
+			worldConfig = safeRequire(wc, 0.45)
 		end
 		local ghosts = systems and systems:FindFirstChild("Ghosts")
 		local gsc = ghosts and ghosts:FindFirstChild("GhostSpawnConfig")
 		if gsc then
-			ghostSpawnConfig = require(gsc)
+			ghostSpawnConfig = safeRequire(gsc, 0.45)
 		end
 	end)
 
@@ -9091,14 +9141,17 @@ local function buildLeonHubUI()
 		end
 	end
 
-	-- ScreenGui หลัก (แยกชื่อขาดจาก the parn.luau)
+	-- ScreenGui หลัก (แยกชื่อขาดจาก the parn.luau และรองรับ gethui/CoreGui/PlayerGui บนมือถือ)
 	screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "LeonHub_UI"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.DisplayOrder = 105
-	screenGui.Parent = playerGui
+	local uiParent = getSafeGuiParent()
+	if not pcall(function() screenGui.Parent = uiParent end) and playerGui then
+		screenGui.Parent = playerGui
+	end
 
 	-- ==========================================
 	-- ปุ่มลอย "LH" (ลากได้ทั้ง PC/มือถือ + จำตำแหน่ง)
@@ -12940,7 +12993,19 @@ local function buildLeonHubUI()
 		end
 	end))
 end
-buildLeonHubUI()
+local okUI, errUI = xpcall(buildLeonHubUI, function(e)
+	return tostring(e)
+end)
+if not okUI then
+	warn("[Leon Hub] UI init error: " .. tostring(errUI))
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = "Leon Hub Error",
+			Text = tostring(errUI):sub(1, 140),
+			Duration = 8,
+		})
+	end)
+end
 
 -- ใช้งานค่าที่โหลดจาก Config ทันที (Fullbright / Pass Trees & Rocks)
 if state.fullbright or state.removeFog then
