@@ -2,7 +2,7 @@
 -- Leon Hub Safe Mobile Loader (รองรับ Delta Android/iOS และทุกตัวรัน)
 -- เปลี่ยนลิงก์ SCRIPT_URL ด้านล่างเป็นลิงก์ Raw ของไฟล์ Leon Hub.luau
 -- ==========================================
-local SCRIPT_URL = "https://raw.githubusercontent.com/YOUR_USER/YOUR_REPO/main/Leon%20Hub.luau"
+local SCRIPT_URL = "https://raw.githubusercontent.com/tchaisil9-cmyk/Leon/refs/heads/main/Leon%20Hub.luau"
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
