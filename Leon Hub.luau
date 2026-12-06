@@ -25,53 +25,23 @@ while not localPlayer do
 end
 local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 15)
 
--- เลือก Container วาง UI ที่ปลอดภัยสุดสำหรับมือถือ/Delta (gethui -> CoreGui -> PlayerGui)
-local function getSafeGuiParent()
-	if type(gethui) == "function" then
-		local ok, hui = pcall(gethui)
-		if ok and typeof(hui) == "Instance" then
-			return hui
-		end
-	end
-	local okCg, cg = pcall(function() return game:GetService("CoreGui") end)
-	if okCg and typeof(cg) == "Instance" then
-		local okTest = pcall(function() return cg.Name end)
-		if okTest then
-			return cg
-		end
-	end
-	return playerGui or localPlayer:FindFirstChildOfClass("PlayerGui")
+-- ลบ UI เก่าออกเผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
+if playerGui then
+	local oldGui = playerGui:FindFirstChild("LeonHub_UI")
+	if oldGui then oldGui:Destroy() end
+	local oldMarkers = playerGui:FindFirstChild("LeonHub_Markers")
+	if oldMarkers then oldMarkers:Destroy() end
 end
-
--- require แบบมี timeout กันค้างถาวรบนมือถือ/Delta บางรุ่น
-local function safeRequire(mod, timeoutSec)
-	if not mod or not mod:IsA("ModuleScript") then
-		return nil
-	end
-	local done = false
-	local result = nil
-	task.spawn(function()
-		local ok, res = pcall(require, mod)
-		if ok then
-			result = res
+if type(gethui) == "function" then
+	pcall(function()
+		local hui = gethui()
+		if typeof(hui) == "Instance" then
+			local g = hui:FindFirstChild("LeonHub_UI")
+			if g then g:Destroy() end
+			local m = hui:FindFirstChild("LeonHub_Markers")
+			if m then m:Destroy() end
 		end
-		done = true
 	end)
-	local deadline = os.clock() + (timeoutSec or 0.45)
-	while not done and os.clock() < deadline do
-		task.wait(0.03)
-	end
-	return done and result or nil
-end
-
--- ลบ UI เก่าออกทั้งใน gethui/CoreGui และ PlayerGui เผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
-for _, container in ipairs({ getSafeGuiParent(), playerGui }) do
-	if typeof(container) == "Instance" then
-		local oldGui = container:FindFirstChild("LeonHub_UI")
-		if oldGui then pcall(function() oldGui:Destroy() end) end
-		local oldMarkers = container:FindFirstChild("LeonHub_Markers")
-		if oldMarkers then pcall(function() oldMarkers:Destroy() end) end
-	end
 end
 
 -- ตรวจจับโซนปัจจุบัน (Lobby vs Pran)
@@ -100,7 +70,7 @@ pcall(function()
 	local combat = systems and systems:FindFirstChild("Combat")
 	local swordConfigMod = combat and combat:FindFirstChild("SwordConfig")
 	if swordConfigMod then
-		local cfg = safeRequire(swordConfigMod, 0.45)
+		local cfg = require(swordConfigMod)
 		if type(cfg) == "table" then
 			swordConfigTable = cfg
 			if type(cfg.Tools) == "table" then
@@ -117,7 +87,7 @@ pcall(function()
 	local mobile = systems and systems:FindFirstChild("Mobile")
 	local mod = mobile and mobile:FindFirstChild("MobileActions")
 	if mod then
-		mobileActions = safeRequire(mod, 0.45)
+		mobileActions = require(mod)
 	end
 end)
 
@@ -161,7 +131,7 @@ pcall(function()
 	local gacha = perks and perks:FindFirstChild("Gacha")
 	local cfgMod = gacha and gacha:FindFirstChild("GachaConfig")
 	if cfgMod then
-		local cfg = safeRequire(cfgMod, 0.45)
+		local cfg = require(cfgMod)
 		if type(cfg) == "table" then
 			if type(cfg.Cost) == "table" and tonumber(cfg.Cost.SoulOrbs) then
 				perkGachaCfg.SingleCost = tonumber(cfg.Cost.SoulOrbs)
@@ -198,6 +168,7 @@ local bossFarmEngaged = false
 local farmBusy = { monster = false, animal = false, dig = false, chop = false }
 local autoEatEngaged = false
 local sleepSystem = { isBusy = false }
+local forestNpcSystem = { isBusy = false }
 local instanceToken = {}
 local state = {
 	activeTab = "Home",
@@ -250,6 +221,16 @@ local state = {
 	buyAmmoTarget = 500,
 	autoBuyBandage = false,
 	buyBandageTarget = 10,
+	autoMerchantBuy = false,
+	merchantTargets = {
+		["Bandage"] = 10,
+		["Rifle Ammo"] = 500,
+		["Shotgun Shells"] = 0,
+		["Pistol Ammo"] = 0,
+	},
+	autoMonkLearn = false,
+	notifyMerchantSpawn = false,
+	notifyMonkSpawn = false,
 	autoJoinForest = false,
 	selectedDifficulty = "NORMAL",
 	selectedMeleeWeapon = nil,
@@ -273,7 +254,7 @@ do
 	local hasRead = (type(readfile) == "function")
 	local hasIsFile = (type(isfile) == "function")
 	local hasFolders = (type(isfolder) == "function" and type(makefolder) == "function")
-	local VALID_DIFFS = { NORMAL = true, HARD = true, NIGHTMARE = true }
+	local VALID_DIFFS = { EASY = true, NORMAL = true, HARD = true, NIGHTMARE = true }
 	local VALID_THEMES = { Midnight = true, Crimson = true, Emerald = true, NeonCyber = true, GoldRoyal = true, Mono = true }
 	local VALID_LANGS = { TH = true, EN = true }
 
@@ -372,6 +353,16 @@ do
 			buyAmmoTarget = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 100, 3000),
 			autoBuyBandage = state.autoBuyBandage == true,
 			buyBandageTarget = math.clamp(math.floor(tonumber(state.buyBandageTarget) or 10), 1, 10),
+			autoMerchantBuy = state.autoMerchantBuy == true,
+			merchantTargets = {
+				["Bandage"] = math.clamp(math.floor(tonumber(state.merchantTargets and state.merchantTargets["Bandage"]) or 0), 0, 10),
+				["Rifle Ammo"] = math.clamp(math.floor(tonumber(state.merchantTargets and state.merchantTargets["Rifle Ammo"]) or 0), 0, 3000),
+				["Shotgun Shells"] = math.clamp(math.floor(tonumber(state.merchantTargets and state.merchantTargets["Shotgun Shells"]) or 0), 0, 3000),
+				["Pistol Ammo"] = math.clamp(math.floor(tonumber(state.merchantTargets and state.merchantTargets["Pistol Ammo"]) or 0), 0, 3000),
+			},
+			autoMonkLearn = state.autoMonkLearn == true,
+			notifyMerchantSpawn = state.notifyMerchantSpawn == true,
+			notifyMonkSpawn = state.notifyMonkSpawn == true,
 			selectedDifficulty = VALID_DIFFS[state.selectedDifficulty] and state.selectedDifficulty or "NORMAL",
 			selectedMeleeWeapon = (type(state.selectedMeleeWeapon) == "string") and state.selectedMeleeWeapon or nil,
 			selectedGunWeapon = (type(state.selectedGunWeapon) == "string") and state.selectedGunWeapon or nil,
@@ -477,6 +468,18 @@ do
 		if type(data.autoSleepAtNight) == "boolean" then state.autoSleepAtNight = data.autoSleepAtNight end
 		if type(data.autoClimbDownDawn) == "boolean" then state.autoClimbDownDawn = data.autoClimbDownDawn end
 		if type(data.autoSnipeTreehouse) == "boolean" then state.autoSnipeTreehouse = data.autoSnipeTreehouse end
+		if type(data.autoMerchantBuy) == "boolean" then state.autoMerchantBuy = data.autoMerchantBuy end
+		if type(data.merchantTargets) == "table" then
+			local caps = { ["Bandage"] = 10, ["Rifle Ammo"] = 3000, ["Shotgun Shells"] = 3000, ["Pistol Ammo"] = 3000 }
+			for k, maxV in pairs(caps) do
+				if tonumber(data.merchantTargets[k]) ~= nil then
+					state.merchantTargets[k] = math.clamp(math.floor(tonumber(data.merchantTargets[k])), 0, maxV)
+				end
+			end
+		end
+		if type(data.autoMonkLearn) == "boolean" then state.autoMonkLearn = data.autoMonkLearn end
+		if type(data.notifyMerchantSpawn) == "boolean" then state.notifyMerchantSpawn = data.notifyMerchantSpawn end
+		if type(data.notifyMonkSpawn) == "boolean" then state.notifyMonkSpawn = data.notifyMonkSpawn end
 		if type(data.autoFarmAnimals) == "boolean" then state.autoFarmAnimals = data.autoFarmAnimals end
 		if type(data.autoFarmMonsters) == "boolean" then state.autoFarmMonsters = data.autoFarmMonsters end
 		if type(data.autoFarmBosses) == "boolean" then state.autoFarmBosses = data.autoFarmBosses end
@@ -596,6 +599,11 @@ do
 		state.buyAmmoTarget = 500
 		state.autoBuyBandage = false
 		state.buyBandageTarget = 10
+		state.autoMerchantBuy = false
+		state.merchantTargets = { ["Bandage"] = 10, ["Rifle Ammo"] = 500, ["Shotgun Shells"] = 0, ["Pistol Ammo"] = 0 }
+		state.autoMonkLearn = false
+		state.notifyMerchantSpawn = false
+		state.notifyMonkSpawn = false
 		state.selectedDifficulty = "NORMAL"
 		state.animalWeaponMode = "Auto"
 		state.mineOreMode = "Normal"
@@ -631,7 +639,7 @@ local OBSTACLE_MAP_FOREST_FOLDERS = {
 }
 
 local OBSTACLE_WORKSPACE_MODELS = {
-	["AcaciaTree_Old Main Tree"] = true,
+	-- ไม่ใส่ AcaciaTree_Old Main Tree (ต้นห้าง) เพื่อกันเดินทะลุลำต้นห้างไปปีนบันไดจากด้านหลัง
 	["Tree_NoRoots_Square"] = true,
 	["Normal Tree"] = true,
 }
@@ -1224,10 +1232,9 @@ do
 		if markerGui and markerGui.Parent then
 			return markerGui
 		end
-		local guiParent = getSafeGuiParent()
-		local existing = guiParent and guiParent:FindFirstChild("LeonHub_Markers")
+		local existing = playerGui:FindFirstChild("LeonHub_Markers")
 		if existing then
-			pcall(function() existing:Destroy() end)
+			existing:Destroy()
 		end
 		markerGui = Instance.new("ScreenGui")
 		markerGui.Name = "LeonHub_Markers"
@@ -1235,9 +1242,7 @@ do
 		markerGui.IgnoreGuiInset = true
 		markerGui.DisplayOrder = 4
 		markerGui.Enabled = state.campfireESP
-		if not pcall(function() markerGui.Parent = guiParent end) and playerGui then
-			markerGui.Parent = playerGui
-		end
+		markerGui.Parent = playerGui
 		return markerGui
 	end
 
@@ -1935,6 +1940,7 @@ local function anyAutoFarmActive()
 		or state.autoChopWood
 		or state.autoMineOre
 		or sleepSystem.isBusy
+		or forestNpcSystem.isBusy
 end
 
 -- ขับ Humanoid:Move(dir, false) หลัง ControlModule ทุกเฟรมขณะสคริปต์เดิน
@@ -2074,102 +2080,123 @@ local function triggerSafeJump(char, myHum)
 	return true
 end
 
--- อัปเดตการวิ่ง + กระโดดข้ามขอบพื้น + Dash (เฉพาะตอนกล้องหันตรงเป้าหมาย)
-local function stepChaseMovement(ctx, char, myHum, myRoot, targetPos, leadVel, stopDist)
-	local now = os.clock()
-	local myPos = myRoot.Position
-	local toTarget = targetPos - myPos
-	local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
-	local dist = toTarget.Magnitude
-	local flatDist = flatTo.Magnitude
-	local heightDiff = targetPos.Y - myPos.Y
+local stepChaseMovement
+do
+	local globalSprintBurstStart = nil
+	local globalSprintRestUntil = 0
+	local lastObservedPos = nil
+	local lastObservedAt = 0
 
-	if char:GetAttribute("ShiftLockOn") == true or not myHum.AutoRotate then
-		suspendShiftLockForFarm()
-	end
+	-- อัปเดตการวิ่ง + กระโดดข้ามขอบพื้น + สลับจังหวะสปรินต์ร่วมกันทุก Auto Farm (กันโดนดึงกลับระยะไกล)
+	stepChaseMovement = function(ctx, char, myHum, myRoot, targetPos, leadVel, stopDist)
+		local now = os.clock()
+		local myPos = myRoot.Position
 
-	-- ตรวจขั้นบันได/ขอบพื้นข้างหน้า (ทำงานแม้เป้าหมายอยู่ใกล้ < 6 studs!)
-	local stepAhead = isStepLedgeAhead(char, myRoot, flatTo)
-	local horizSpeed = Vector3.new(myRoot.AssemblyLinearVelocity.X, 0, myRoot.AssemblyLinearVelocity.Z).Magnitude
-
-	if horizSpeed < 2.2 and flatDist > stopDist * 0.6 and char:GetAttribute("Attacking") == nil then
-		ctx.stuckTime = (ctx.stuckTime or 0) + (now - (ctx.lastStepTime or now))
-	else
-		ctx.stuckTime = 0
-	end
-	ctx.lastStepTime = now
-
-	-- สั่ง MoveTo ลื่น ๆ ทุก 0.12 วินาที (ถ้าติดค้างนานให้เบี่ยงข้างเล็กน้อยเพื่อหลบขอบชัน)
-	if now - (ctx.lastMoveToTime or 0) >= 0.12 then
-		ctx.lastMoveToTime = now
-		local dest = targetPos
-		if leadVel and dist > 5 then
-			local flatVel = Vector3.new(leadVel.X, 0, leadVel.Z)
-			if flatVel.Magnitude > 24 then
-				flatVel = flatVel.Unit * 24
-			end
-			dest = targetPos + flatVel * 0.25
-		end
-		if (ctx.stuckTime or 0) > 1.1 and flatTo.Magnitude > 0.1 then
-			local side = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
-			local sign = ((math.floor(now) % 2) == 0) and 1 or -1
-			dest = dest + side * (5 * sign)
-		elseif not shouldPassObstacles() then
-			local steered = steerAroundObstacle(char, myRoot, Vector3.new(dest.X - myPos.X, 0, dest.Z - myPos.Z))
-			dest = Vector3.new(myPos.X + steered.X, dest.Y, myPos.Z + steered.Z)
-		end
-		setChaseDriveTarget(dest, 0.35)
-	end
-
-	-- กระโดดเฉพาะตอนติดขอบ/เนินจริง ๆ (ไม่กระโดดพร่ำเพรื่อบนพื้นเรียบจะได้ไม่ดูลอย ๆ)
-	local needJump = (stepAhead and flatDist > 2.0 and horizSpeed < 14)
-		or (heightDiff > 2.2 and flatDist < 8 and horizSpeed < 10)
-		or ((ctx.stuckTime or 0) >= 0.65 and flatDist > 2.2)
-
-	if needJump and (now - (ctx.lastJumpTime or 0) >= 1.1) then
-		if triggerSafeJump(char, myHum) then
-			ctx.lastJumpTime = now
-		end
-	end
-
-	-- เปิด Sprint ตามท่าวิ่งปกติของเกม
-	-- ถ้าเปิดสแตมิน่าไม่จำกัด ให้สลับพักเดินสั้น ๆ ระหว่างวิ่งระยะไกล (วิ่ง 5.5 วิ / เดินพัก 2.2 วิ) เพื่อไม่ให้ความเร็วเฉลี่ยเกินเกณฑ์ปกติจนโดนดึงกลับ
-	local exhausted = (localPlayer:GetAttribute("SprintExhausted") == true)
-	local isAttacking = (char:GetAttribute("Attacking") ~= nil)
-	if exhausted then
-		ctx.wasExhausted = true
-		ctx.sprintBurstStart = nil
-		setGameSprinting(false)
-	elseif not isAttacking then
-		if state.infiniteStamina then
-			if ctx.sprintRestUntil and now < ctx.sprintRestUntil then
+		-- ตรวจจับถ้าโดนเซิร์ฟเวอร์ดึงกลับ (ตำแหน่งเด้ง > 16 studs ภายใน < 0.35 วิ) -> พักสปรินต์ทันที 3 วิ
+		if lastObservedPos and (now - lastObservedAt) < 0.35 then
+			local jumpDist = Vector3.new(myPos.X - lastObservedPos.X, 0, myPos.Z - lastObservedPos.Z).Magnitude
+			if jumpDist > 16 then
+				globalSprintBurstStart = nil
+				globalSprintRestUntil = now + 3.0
 				setGameSprinting(false)
-			else
-				ctx.sprintRestUntil = nil
+			end
+		end
+		lastObservedPos = myPos
+		lastObservedAt = now
+
+		local toTarget = targetPos - myPos
+		local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
+		local dist = toTarget.Magnitude
+		local flatDist = flatTo.Magnitude
+		local heightDiff = targetPos.Y - myPos.Y
+
+		if char:GetAttribute("ShiftLockOn") == true or not myHum.AutoRotate then
+			suspendShiftLockForFarm()
+		end
+
+		-- ตรวจขั้นบันได/ขอบพื้นข้างหน้า (ทำงานแม้เป้าหมายอยู่ใกล้ < 6 studs!)
+		local stepAhead = isStepLedgeAhead(char, myRoot, flatTo)
+		local horizSpeed = Vector3.new(myRoot.AssemblyLinearVelocity.X, 0, myRoot.AssemblyLinearVelocity.Z).Magnitude
+
+		if horizSpeed < 2.2 and flatDist > stopDist * 0.6 and char:GetAttribute("Attacking") == nil then
+			ctx.stuckTime = (ctx.stuckTime or 0) + (now - (ctx.lastStepTime or now))
+		else
+			ctx.stuckTime = 0
+		end
+		ctx.lastStepTime = now
+
+		-- สั่งเดินผ่าน _ChaseMove ทุก 0.12 วินาที (ถ้าติดค้างนานให้เบี่ยงข้างเล็กน้อยเพื่อหลบขอบชัน)
+		if now - (ctx.lastMoveToTime or 0) >= 0.12 then
+			ctx.lastMoveToTime = now
+			local dest = targetPos
+			if leadVel and dist > 5 then
+				local flatVel = Vector3.new(leadVel.X, 0, leadVel.Z)
+				if flatVel.Magnitude > 24 then
+					flatVel = flatVel.Unit * 24
+				end
+				dest = targetPos + flatVel * 0.25
+			end
+			if (ctx.stuckTime or 0) > 1.1 and flatTo.Magnitude > 0.1 then
+				local side = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
+				local sign = ((math.floor(now) % 2) == 0) and 1 or -1
+				dest = dest + side * (5 * sign)
+			elseif not shouldPassObstacles() then
+				local steered = steerAroundObstacle(char, myRoot, Vector3.new(dest.X - myPos.X, 0, dest.Z - myPos.Z))
+				dest = Vector3.new(myPos.X + steered.X, dest.Y, myPos.Z + steered.Z)
+			end
+			setChaseDriveTarget(dest, 0.35)
+		end
+
+		-- กระโดดเฉพาะตอนติดขอบ/เนินจริง ๆ (ไม่กระโดดพร่ำเพรื่อบนพื้นเรียบจะได้ไม่ดูลอย ๆ)
+		local needJump = (stepAhead and flatDist > 2.0 and horizSpeed < 14)
+			or (heightDiff > 2.2 and flatDist < 8 and horizSpeed < 10)
+			or ((ctx.stuckTime or 0) >= 0.65 and flatDist > 2.2)
+
+		if needJump and (now - (ctx.lastJumpTime or 0) >= 1.1) then
+			if triggerSafeJump(char, myHum) then
+				ctx.lastJumpTime = now
+			end
+		end
+
+		-- เปิด Sprint แบบแชร์ตัวจับเวลาร่วมกันทุกหมวดฟาร์ม (แก้บัคเปลี่ยนเป้าแล้วลืมพักสปรินต์)
+		-- วิ่งสปรินต์ครั้งละ 4.0 วิ แล้วเดินพัก 2.2 วิ เพื่อไม่ให้ความเร็วเฉลี่ยเกินเกณฑ์จนโดนดึงกลับ
+		local exhausted = (localPlayer:GetAttribute("SprintExhausted") == true)
+		local isAttacking = (char:GetAttribute("Attacking") ~= nil)
+		if exhausted then
+			ctx.wasExhausted = true
+			globalSprintBurstStart = nil
+			setGameSprinting(false)
+		elseif not isAttacking then
+			if now < globalSprintRestUntil then
+				setGameSprinting(false)
+			elseif state.infiniteStamina then
 				if not isScriptSprinting then
-					ctx.sprintBurstStart = now
+					globalSprintBurstStart = now
 					setGameSprinting(true)
-				elseif ctx.sprintBurstStart and (now - ctx.sprintBurstStart) >= 5.5 then
-					ctx.sprintBurstStart = nil
-					ctx.sprintRestUntil = now + 2.2
-					setGameSprinting(false)
+				else
+					if not globalSprintBurstStart then
+						globalSprintBurstStart = now
+					elseif (now - globalSprintBurstStart) >= 4.0 then
+						globalSprintBurstStart = nil
+						globalSprintRestUntil = now + 2.2
+						setGameSprinting(false)
+					end
+				end
+			else
+				globalSprintBurstStart = nil
+				if not isScriptSprinting then
+					ctx.wasExhausted = false
+					setGameSprinting(true)
+				elseif ctx.wasExhausted then
+					ctx.wasExhausted = false
+					isScriptSprinting = false
+					setGameSprinting(true)
 				end
 			end
-		else
-			ctx.sprintRestUntil = nil
-			ctx.sprintBurstStart = nil
-			if not isScriptSprinting then
-				ctx.wasExhausted = false
-				setGameSprinting(true)
-			elseif ctx.wasExhausted then
-				ctx.wasExhausted = false
-				isScriptSprinting = false
-				setGameSprinting(true)
-			end
 		end
-	end
 
-	return dist, heightDiff, stepAhead
+		return dist, heightDiff, stepAhead
+	end
 end
 
 -- ==========================================
@@ -2281,7 +2308,7 @@ do
 		local combat = systems and systems:FindFirstChild("Combat")
 		local mod = combat and combat:FindFirstChild("GunConfig")
 		if mod then
-			gunConfigMod = safeRequire(mod, 0.45)
+			gunConfigMod = require(mod)
 		end
 	end)
 
@@ -4194,6 +4221,68 @@ local function startMonsterKillAuraLoop()
 			else
 				lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
 				lastWeaponMode = nil
+
+				-- เก็บของดรอปจากกองโจร (workspace.BanditDrops) อัตโนมัติเมื่อเคลียร์มอนรอบตัวหมดแล้ว
+				local banditDropsFolder = workspace:FindFirstChild("BanditDrops")
+				local dropTarget, dropPart, dropPrompt, dropDist = nil, nil, nil, 85
+				if banditDropsFolder and not sleepSystem.isBusy and not autoEatEngaged then
+					for _, item in ipairs(banditDropsFolder:GetChildren()) do
+						local skipUntil = kaCtx.dropSkip and kaCtx.dropSkip[item]
+						if not skipUntil or now >= skipUntil then
+							local p = item:IsA("BasePart") and item or (item:IsA("Model") and (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart", true)))
+							if p and p.Parent then
+								local dd = (p.Position - myPos).Magnitude
+								if dd < dropDist then
+									dropDist = dd
+									dropTarget = item
+									dropPart = p
+									dropPrompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
+								end
+							end
+						end
+					end
+				end
+
+				if dropTarget and dropPart and dropPart.Parent then
+					killAuraEngaged = true
+					wasInCombat = true
+					if kaCtx.curDrop ~= dropTarget then
+						kaCtx.curDrop = dropTarget
+						kaCtx.curDropStart = now
+					elseif (now - (kaCtx.curDropStart or now)) >= 4.0 then
+						kaCtx.dropSkip = kaCtx.dropSkip or {}
+						kaCtx.dropSkip[dropTarget] = now + 20
+						kaCtx.curDrop = nil
+						task.wait(0.08)
+						continue
+					end
+
+					if dropDist > 5.5 then
+						stepChaseMovement(kaCtx, char, myHum, myRoot, dropPart.Position, nil, 4.0)
+					else
+						stopAutoFarmMovement()
+						if dropPrompt and dropPrompt.Parent and dropPrompt.Enabled then
+							if type(fireproximityprompt) == "function" then
+								pcall(fireproximityprompt, dropPrompt)
+							else
+								pcall(function()
+									dropPrompt:InputHoldBegin()
+									task.wait(math.clamp(dropPrompt.HoldDuration or 0.15, 0.08, 0.6))
+									dropPrompt:InputHoldEnd()
+								end)
+							end
+						else
+							myHum:MoveTo(dropPart.Position)
+						end
+					end
+					if setPranStatus then
+						setPranStatus(string.format("Loot Bandit Drop: %s (%dm)", dropTarget.Name, math.floor(dropDist)), Color3.fromRGB(251, 191, 36))
+					end
+					task.wait(0.08)
+					continue
+				end
+
+				kaCtx.curDrop = nil
 				killAuraEngaged = false
 				if wasInCombat then
 					wasInCombat = false
@@ -6472,7 +6561,7 @@ do
 		local crafting = systems and systems:FindFirstChild("Crafting")
 		local rc = crafting and crafting:FindFirstChild("RoastConfig")
 		if rc then
-			roastConfig = safeRequire(rc, 0.45)
+			roastConfig = require(rc)
 		end
 	end)
 
@@ -6750,12 +6839,12 @@ do
 		local worldFolder = systems and systems:FindFirstChild("World")
 		local wc = worldFolder and worldFolder:FindFirstChild("WorldConfig")
 		if wc then
-			worldConfig = safeRequire(wc, 0.45)
+			worldConfig = require(wc)
 		end
 		local ghosts = systems and systems:FindFirstChild("Ghosts")
 		local gsc = ghosts and ghosts:FindFirstChild("GhostSpawnConfig")
 		if gsc then
-			ghostSpawnConfig = safeRequire(gsc, 0.45)
+			ghostSpawnConfig = require(gsc)
 		end
 	end)
 
@@ -7433,12 +7522,37 @@ do
 			return true
 		end
 
+		local FALLBACK_LADDER_BASE_POS = Vector3.new(3213.8, 61.0, 103.5)
 		local ladderBase = workspace:FindFirstChild("LadderPromptBase")
 		local basePos = getObjPos(ladderBase)
 		local prompt = ladderBase and (ladderBase:FindFirstChild("LadderPrompt") or ladderBase:FindFirstChildOfClass("ProximityPrompt"))
+
+		-- รองรับ StreamingEnabled: ถ้าอยู่ไกลห้างจน LadderPromptBase ถูกซ่อน ให้เดินมุ่งหน้าไปฝั่งหน้าบันได (+Z) ก่อนจนโหลดเข้ามา
 		if not ladderBase or not basePos or not prompt then
-			setSleepStatus("Ladder base not found", Color3.fromRGB(245, 130, 125))
-			return false
+			local approachPos = Vector3.new(FALLBACK_LADDER_BASE_POS.X, FALLBACK_LADDER_BASE_POS.Y, FALLBACK_LADDER_BASE_POS.Z + 14)
+			local upTree = workspace:FindFirstChild("UpTree")
+			local upPos = getObjPos(upTree)
+			if upPos then
+				approachPos = Vector3.new(upPos.X, 61.0, upPos.Z + 36)
+			end
+			walkToTargetPos(approachPos, 35, 180, function()
+				if isCancelled(cancelCheckFn) then return true end
+				local lb = workspace:FindFirstChild("LadderPromptBase")
+				if lb and (lb:FindFirstChild("LadderPrompt") or lb:FindFirstChildOfClass("ProximityPrompt")) then
+					return true
+				end
+				return false
+			end, "Walking to Treehouse")
+			if isCancelled(cancelCheckFn) then
+				return false
+			end
+			ladderBase = workspace:FindFirstChild("LadderPromptBase")
+			basePos = getObjPos(ladderBase)
+			prompt = ladderBase and (ladderBase:FindFirstChild("LadderPrompt") or ladderBase:FindFirstChildOfClass("ProximityPrompt"))
+			if not ladderBase or not basePos or not prompt then
+				setSleepStatus("Ladder base not found", Color3.fromRGB(245, 130, 125))
+				return false
+			end
 		end
 
 		for _ = 1, 3 do
@@ -7455,11 +7569,38 @@ do
 			end
 
 			basePos = getObjPos(ladderBase) or basePos
-			local reached = walkToTargetPos(basePos, 5.0, 90, cancelCheckFn, "Walking to Ladder")
+
+			-- อ้อมลำต้นห้างใหญ่ไปตั้งหลักด้านหน้าบันได (+Z) เสมอ (กันติดรากต้นไม้และกันปีนบันไดจากด้านหลัง)
+			if myRoot.Position.Z < (basePos.Z + 3.5) then
+				local sideX = (myRoot.Position.X < basePos.X) and (basePos.X - 36) or (basePos.X + 36)
+				if myRoot.Position.Z < (basePos.Z - 4) and math.abs(myRoot.Position.X - basePos.X) < 30 then
+					local outSide = Vector3.new(sideX, basePos.Y, math.clamp(myRoot.Position.Z, basePos.Z - 40, basePos.Z - 12))
+					walkToTargetPos(outSide, 7.0, 25, cancelCheckFn, "Going around Treehouse")
+					if isCancelled(cancelCheckFn) then return false end
+				end
+				local southClear = Vector3.new(sideX, basePos.Y, basePos.Z + 12)
+				walkToTargetPos(southClear, 7.0, 30, cancelCheckFn, "Going to Ladder Front")
+				if isCancelled(cancelCheckFn) then return false end
+			end
+
+			-- จุดตั้งหลักหน้าบันได (+Z) แล้วค่อยเดินตรงเข้าหาบันไดจากด้านหน้าเท่านั้น
+			local frontStage = Vector3.new(basePos.X, basePos.Y, basePos.Z + 6.5)
+			_, myHum, myRoot = getAliveChar()
+			if myRoot and (myRoot.Position.Z < basePos.Z + 3.0 or math.abs(myRoot.Position.X - basePos.X) > 4.5) then
+				walkToTargetPos(frontStage, 3.8, 35, cancelCheckFn, "Aligning Ladder Front")
+				if isCancelled(cancelCheckFn) then return false end
+			end
+
+			local reached = walkToTargetPos(basePos, 4.2, 30, cancelCheckFn, "Walking to Ladder")
 			if not reached or isCancelled(cancelCheckFn) then
 				return false
 			end
 
+			-- หันหน้าเข้าหาบันได (-Z) ก่อนกดจับบันได
+			_, myHum, myRoot = getAliveChar()
+			if myRoot and myRoot.Parent then
+				myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(basePos.X, myRoot.Position.Y, basePos.Z - 5))
+			end
 			task.wait(0.1)
 			setSleepStatus("Grabbing ladder...", Color3.fromRGB(147, 197, 253))
 			triggerSleepPrompt(prompt, cancelCheckFn)
@@ -7784,7 +7925,7 @@ do
 			return "On Treehouse", Color3.fromRGB(16, 185, 129)
 		end
 		local ladderBase = workspace:FindFirstChild("LadderPromptBase")
-		local basePos = getObjPos(ladderBase)
+		local basePos = getObjPos(ladderBase) or Vector3.new(3213.8, 61.0, 103.5)
 		if basePos then
 			local dist = (basePos - myRoot.Position).Magnitude
 			return string.format("On Ground • Ladder %dm away", math.floor(dist)), Color3.fromRGB(148, 163, 184)
@@ -8242,7 +8383,9 @@ do
 						aimPos = (th and th:IsA("BasePart")) and th.Position or (curRoot.Position + Vector3.new(0, 1.1, 0))
 					end
 					if gunCombat.hasClearLOS(char, originPos, curTarget, aimPos, canPierce) then
+						setChaseDriveTarget(nil)
 						setGameSprinting(false)
+						myHum:Move(Vector3.zero, false)
 						myHum:MoveTo(myRoot.Position)
 						local species = getAnimalSpeciesName(curTarget)
 						-- รอเช็กว่านัดก่อนหน้ายิงโดนก่อน ค่อยยิงนัดถัดไป (ไม่ยิงรัวทิ้งเวลาโดนบังหรือยิงไม่เข้า)
@@ -8290,7 +8433,7 @@ do
 						wpProgressAt = now
 					end
 					setGameSprinting(false)
-					myHum:MoveTo(wp)
+					setChaseDriveTarget(wp, 0.35)
 					setSleepStatus(string.format("Patrolling Treehouse (%d/%d)...", wpIndex, #TREEHOUSE_PATROL_POINTS), Color3.fromRGB(147, 197, 253))
 					if setPranStatus then
 						setPranStatus(string.format("Treehouse Snipe: Patrol %d/%d", wpIndex, #TREEHOUSE_PATROL_POINTS), Color3.fromRGB(130, 225, 165))
@@ -8298,6 +8441,685 @@ do
 				end
 
 				task.wait(0.08)
+			end
+		end)
+	end
+end
+
+-- ==========================================
+-- ระบบ NPC ในป่า: พ่อค้าพเนจร (WanderingMerchant) + พระเรียนวิชาอาคม (WanderingMonk)
+-- ==========================================
+do
+	local StarterGui = game:GetService("StarterGui")
+	local PathfindingService = game:GetService("PathfindingService")
+
+	forestNpcSystem.isBusy = false
+	forestNpcSystem.manualMode = nil -- nil | "merchant" | "monk"
+	forestNpcSystem.merchantStatus = "Idle"
+	forestNpcSystem.merchantStatusColor = nil
+	forestNpcSystem.monkStatus = "Idle"
+	forestNpcSystem.monkStatusColor = nil
+	forestNpcSystem.merchantItems = {} -- ข้อมูลสินค้าล่าสุดจาก Merchant.Open
+	forestNpcSystem.monkSkills = {
+		Z = { price = 0, owned = false },
+		X = { price = 0, owned = false },
+	}
+	forestNpcSystem.onMerchantItemsUpdated = nil
+	forestNpcSystem.onMonkDataUpdated = nil
+
+	local manualToken = 0
+	local lastSeenMerchant = nil
+	local lastSeenMonk = nil
+	local merchantAutoCooldownUntil = 0
+	local monkAutoCooldownUntil = 0
+
+	local MERCHANT_ITEM_META = {
+		["Bandage"] = { attr = "Bandage_Count", pack = 1, cap = 10 },
+		["Rifle Ammo"] = { attr = "Ammo_Rifle", pack = 4, cap = 3000 },
+		["Shotgun Shells"] = { attr = "Ammo_Shells", pack = 4, cap = 3000 },
+		["Pistol Ammo"] = { attr = "Ammo_Pistol", pack = 4, cap = 3000 },
+	}
+	local MERCHANT_ITEM_ORDER = { "Bandage", "Rifle Ammo", "Shotgun Shells", "Pistol Ammo" }
+	forestNpcSystem.ITEM_ORDER = MERCHANT_ITEM_ORDER
+	forestNpcSystem.ITEM_META = MERCHANT_ITEM_META
+
+	local function setMerchantStatus(msg, color)
+		forestNpcSystem.merchantStatus = msg or "Idle"
+		forestNpcSystem.merchantStatusColor = color
+		if setPranStatus and forestNpcSystem.isBusy and msg and msg ~= "Idle" then
+			setPranStatus("Merchant: " .. msg, color or Color3.fromRGB(56, 189, 248))
+		end
+	end
+
+	local function setMonkStatus(msg, color)
+		forestNpcSystem.monkStatus = msg or "Idle"
+		forestNpcSystem.monkStatusColor = color
+		if setPranStatus and forestNpcSystem.isBusy and msg and msg ~= "Idle" then
+			setPranStatus("Monk: " .. msg, color or Color3.fromRGB(251, 191, 36))
+		end
+	end
+
+	local function getNpcPos(model)
+		if not model or not model.Parent then return nil end
+		local root = model:FindFirstChild("HumanoidRootPart") or (model:IsA("Model") and model.PrimaryPart) or model:FindFirstChildWhichIsA("BasePart", true)
+		if root then
+			return root.Position
+		end
+		if model:IsA("Model") then
+			local ok, cf = pcall(function() return model:GetPivot() end)
+			if ok and typeof(cf) == "CFrame" then return cf.Position end
+		end
+		return nil
+	end
+
+	local function getMerchantRemotes()
+		local sys = ReplicatedStorage:FindFirstChild("Systems")
+		local m = sys and sys:FindFirstChild("Merchant")
+		if not m then return nil, nil, nil end
+		return m:FindFirstChild("Open"), m:FindFirstChild("Buy"), m:FindFirstChild("Talking")
+	end
+
+	local function getMonkRemotes()
+		local sys = ReplicatedStorage:FindFirstChild("Systems")
+		local m = sys and sys:FindFirstChild("Monk")
+		if not m then return nil, nil, nil end
+		return m:FindFirstChild("Open"), m:FindFirstChild("Learn"), m:FindFirstChild("Closed")
+	end
+
+	function forestNpcSystem.findWanderingMerchant()
+		if currentZone ~= "Pran" then return nil, nil end
+		for _, inst in ipairs(CollectionService:GetTagged("WanderingMerchant")) do
+			if inst and inst.Parent then
+				local p = getNpcPos(inst)
+				if p and p.Y > 0 then
+					return inst, p
+				end
+			end
+		end
+		local wm = workspace:FindFirstChild("WanderingMerchant")
+		if wm and wm.Parent then
+			local p = getNpcPos(wm)
+			if p and p.Y > 0 then
+				return wm, p
+			end
+		end
+		return nil, nil
+	end
+
+	function forestNpcSystem.findWanderingMonk()
+		if currentZone ~= "Pran" then return nil, nil end
+		for _, inst in ipairs(CollectionService:GetTagged("WanderingMonk")) do
+			if inst and inst.Parent then
+				local p = getNpcPos(inst)
+				if p and p.Y > 0 then
+					return inst, p
+				end
+			end
+		end
+		for _, child in ipairs(workspace:GetChildren()) do
+			if child:IsA("Model") and child.Name ~= "MonkOutfit_R6" then
+				local isMonk = (child:GetAttribute("MonkName") ~= nil)
+					or (child:FindFirstChild("MonkPrompt", true) ~= nil)
+					or (string.find(string.lower(child.Name), "wanderingmonk", 1, true) ~= nil)
+				if isMonk then
+					local p = getNpcPos(child)
+					if p and p.Y > 0 then
+						return child, p
+					end
+				end
+			end
+		end
+		return nil, nil
+	end
+
+	function forestNpcSystem.getItemOwnedCount(itemId)
+		local meta = MERCHANT_ITEM_META[itemId]
+		if not meta then return 0 end
+		return tonumber(localPlayer:GetAttribute(meta.attr)) or 0
+	end
+
+	function forestNpcSystem.getMerchantDeficits()
+		local deficits = {}
+		local targets = state.merchantTargets or {}
+		for _, itemId in ipairs(MERCHANT_ITEM_ORDER) do
+			local tgt = math.max(0, math.floor(tonumber(targets[itemId]) or 0))
+			if tgt > 0 then
+				local have = forestNpcSystem.getItemOwnedCount(itemId)
+				if have < tgt then
+					table.insert(deficits, {
+						id = itemId,
+						have = have,
+						target = tgt,
+						need = tgt - have,
+					})
+				end
+			end
+		end
+		return deficits
+	end
+
+	function forestNpcSystem.getMonkState()
+		local arkomOwned = (localPlayer:GetAttribute("ArkomOwned") == true)
+		local ownZ = (localPlayer:GetAttribute("AkomZ") == true) or (forestNpcSystem.monkSkills.Z and forestNpcSystem.monkSkills.Z.owned == true)
+		local ownX = (localPlayer:GetAttribute("AkomX") == true) or (forestNpcSystem.monkSkills.X and forestNpcSystem.monkSkills.X.owned == true)
+		local souls = tonumber(localPlayer:GetAttribute("SoulOrbs")) or 0
+		local needed = {}
+		if not ownZ then table.insert(needed, "Z") end
+		if not ownX then table.insert(needed, "X") end
+		return {
+			arkomOwned = arkomOwned,
+			ownZ = ownZ,
+			ownX = ownX,
+			souls = souls,
+			needed = needed,
+			allOwned = (ownZ and ownX),
+		}
+	end
+
+	local function triggerNpcPrompt(npcModel)
+		if not npcModel or not npcModel.Parent then return false end
+		local prompt = npcModel:FindFirstChild("MonkPrompt", true) or npcModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if not prompt or not prompt.Parent then return false end
+		if type(fireproximityprompt) == "function" then
+			pcall(fireproximityprompt, prompt)
+			return true
+		end
+		pcall(function()
+			prompt:InputHoldBegin()
+			task.wait(math.clamp(prompt.HoldDuration or 0.15, 0.08, 0.6))
+			prompt:InputHoldEnd()
+		end)
+		return true
+	end
+
+	local function walkNearNpc(targetModel, stopDist, maxSec, cancelFn, statusSetter, labelPrefix)
+		local char = localPlayer.Character
+		local myHum = char and char:FindFirstChildOfClass("Humanoid")
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+		if not myHum or myHum.Health <= 0 or not myRoot then
+			return false
+		end
+		local dest = getNpcPos(targetModel)
+		if not dest then return false end
+
+		if (dest - myRoot.Position).Magnitude <= stopDist then
+			stopAutoFarmMovement()
+			return true
+		end
+
+		suspendShiftLockForFarm()
+		local path = PathfindingService:CreatePath({ AgentRadius = 2.4, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 8 })
+		local okPath = pcall(function() path:ComputeAsync(myRoot.Position, dest) end)
+		local ctx = {}
+		local startT = os.clock()
+
+		if okPath and path.Status == Enum.PathStatus.Success then
+			for _, wp in ipairs(path:GetWaypoints()) do
+				if not isRunning or (cancelFn and cancelFn()) then
+					stopAutoFarmMovement()
+					return false
+				end
+				if not targetModel.Parent or not myHum.Parent or myHum.Health <= 0 or not myRoot.Parent then
+					stopAutoFarmMovement()
+					return false
+				end
+				if wp.Action == Enum.PathWaypointAction.Jump then
+					triggerSafeJump(char, myHum)
+				end
+				local wpStart = os.clock()
+				while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent do
+					local livePos = getNpcPos(targetModel)
+					if not livePos then stopAutoFarmMovement() return false end
+					local dNpc = (livePos - myRoot.Position).Magnitude
+					if statusSetter then
+						statusSetter(string.format("%s (%dm)...", labelPrefix, math.floor(dNpc)), Color3.fromRGB(245, 205, 110))
+					end
+					if dNpc <= stopDist then
+						stopAutoFarmMovement()
+						return true
+					end
+					local wpFlat = Vector3.new(wp.Position.X - myRoot.Position.X, 0, wp.Position.Z - myRoot.Position.Z).Magnitude
+					if wpFlat <= 4.5 or (os.clock() - wpStart) >= 5.0 or (os.clock() - startT) >= maxSec then
+						break
+					end
+					stepChaseMovement(ctx, char, myHum, myRoot, wp.Position, nil, 3.2)
+					task.wait(0.06)
+				end
+				if (os.clock() - startT) >= maxSec then break end
+			end
+		end
+
+		while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent and (os.clock() - startT) < maxSec do
+			local livePos = getNpcPos(targetModel)
+			if not livePos then stopAutoFarmMovement() return false end
+			local dNpc = (livePos - myRoot.Position).Magnitude
+			if statusSetter then
+				statusSetter(string.format("%s (%dm)...", labelPrefix, math.floor(dNpc)), Color3.fromRGB(245, 205, 110))
+			end
+			if dNpc <= stopDist then
+				stopAutoFarmMovement()
+				return true
+			end
+			stepChaseMovement(ctx, char, myHum, myRoot, livePos, nil, stopDist * 0.7)
+			task.wait(0.06)
+		end
+
+		stopAutoFarmMovement()
+		local finalPos = getNpcPos(targetModel)
+		return (finalPos ~= nil and myRoot.Parent ~= nil and (finalPos - myRoot.Position).Magnitude <= (stopDist + 4))
+	end
+
+	function forestNpcSystem.stopManual()
+		manualToken += 1
+		forestNpcSystem.manualMode = nil
+		forestNpcSystem.isBusy = false
+		stopAutoFarmMovement()
+		restoreShiftLockAfterFarm()
+	end
+
+	function forestNpcSystem.buyMerchantItemNow(itemId, qty)
+		if currentZone ~= "Pran" then
+			setMerchantStatus("Forest Only", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		local _, buyRem = getMerchantRemotes()
+		if not buyRem then
+			setMerchantStatus("Merchant remote not found", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+		local npc, pos = forestNpcSystem.findWanderingMerchant()
+		if not npc or not pos then
+			setMerchantStatus("Merchant not spawned", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+
+		manualToken += 1
+		local myToken = manualToken
+		forestNpcSystem.manualMode = "merchant"
+		forestNpcSystem.isBusy = true
+
+		task.spawn(function()
+			local reached = walkNearNpc(npc, 12, 90, function()
+				return manualToken ~= myToken
+			end, setMerchantStatus, "Walking to Merchant")
+			if reached and manualToken == myToken then
+				local buyQty = math.clamp(math.floor(tonumber(qty) or 1), 1, 10)
+				setMerchantStatus(string.format("Buying %s x%d...", tostring(itemId), buyQty), Color3.fromRGB(56, 189, 248))
+				local ok, res = pcall(function()
+					return buyRem:InvokeServer(itemId, buyQty)
+				end)
+				if ok and type(res) == "table" and res.ok then
+					setMerchantStatus(string.format("Bought %s x%d!", tostring(itemId), buyQty), Color3.fromRGB(134, 239, 172))
+				else
+					local reason = (ok and type(res) == "table") and (res.msg or res.kind or "Failed") or "Failed"
+					setMerchantStatus("Buy failed: " .. tostring(reason), Color3.fromRGB(245, 140, 125))
+				end
+			end
+			if manualToken == myToken then
+				forestNpcSystem.manualMode = nil
+				forestNpcSystem.isBusy = false
+				restoreShiftLockAfterFarm()
+			end
+		end)
+		return true
+	end
+
+	function forestNpcSystem.toggleWalkToMerchant()
+		if forestNpcSystem.manualMode == "merchant" then
+			forestNpcSystem.stopManual()
+			setMerchantStatus("Cancelled", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		local npc = forestNpcSystem.findWanderingMerchant()
+		if not npc then
+			setMerchantStatus("Merchant not spawned", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		manualToken += 1
+		local myToken = manualToken
+		forestNpcSystem.manualMode = "merchant"
+		forestNpcSystem.isBusy = true
+
+		task.spawn(function()
+			local reached = walkNearNpc(npc, 10, 120, function()
+				return manualToken ~= myToken
+			end, setMerchantStatus, "Walking to Merchant")
+			if reached and manualToken == myToken then
+				triggerNpcPrompt(npc)
+				setMerchantStatus("Opened Merchant Shop!", Color3.fromRGB(134, 239, 172))
+			elseif manualToken == myToken then
+				setMerchantStatus("Could not reach Merchant", Color3.fromRGB(245, 140, 125))
+			end
+			if manualToken == myToken then
+				forestNpcSystem.manualMode = nil
+				forestNpcSystem.isBusy = false
+				restoreShiftLockAfterFarm()
+			end
+		end)
+		return true
+	end
+
+	function forestNpcSystem.learnMonkSkillNow(skillId)
+		if currentZone ~= "Pran" then
+			setMonkStatus("Forest Only", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		local ms = forestNpcSystem.getMonkState()
+		if (skillId == "Z" and ms.ownZ) or (skillId == "X" and ms.ownX) then
+			setMonkStatus("Skill " .. tostring(skillId) .. " already learned!", Color3.fromRGB(134, 239, 172))
+			return false
+		end
+		local _, learnRem, closedRem = getMonkRemotes()
+		if not learnRem then
+			setMonkStatus("Monk remote not found", Color3.fromRGB(245, 130, 125))
+			return false
+		end
+		local npc = forestNpcSystem.findWanderingMonk()
+		if not npc then
+			setMonkStatus("Monk not spawned", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+
+		manualToken += 1
+		local myToken = manualToken
+		forestNpcSystem.manualMode = "monk"
+		forestNpcSystem.isBusy = true
+
+		task.spawn(function()
+			local reached = walkNearNpc(npc, 10, 120, function()
+				return manualToken ~= myToken
+			end, setMonkStatus, "Walking to Monk")
+			if reached and manualToken == myToken then
+				triggerNpcPrompt(npc)
+				task.wait(0.45)
+				setMonkStatus("Learning Skill " .. tostring(skillId) .. "...", Color3.fromRGB(251, 191, 36))
+				local ok, res = pcall(function()
+					return learnRem:InvokeServer(skillId)
+				end)
+				if ok and type(res) == "table" and res.ok then
+					if forestNpcSystem.monkSkills[skillId] then
+						forestNpcSystem.monkSkills[skillId].owned = true
+					end
+					setMonkStatus("Learned Skill " .. tostring(skillId) .. "!", Color3.fromRGB(134, 239, 172))
+				else
+					local code = (ok and type(res) == "table" and res.code) or "fail"
+					local msgMap = {
+						broke = "Not enough SoulOrbs",
+						far = "Too far from Monk",
+						saving = "Saving busy, retry",
+						fail = "Need Arkom item / cannot learn yet",
+					}
+					setMonkStatus("Monk: " .. (msgMap[code] or tostring(code)), Color3.fromRGB(245, 140, 125))
+				end
+				if closedRem then pcall(function() closedRem:FireServer() end) end
+				if type(forestNpcSystem.onMonkDataUpdated) == "function" then
+					pcall(forestNpcSystem.onMonkDataUpdated)
+				end
+			end
+			if manualToken == myToken then
+				forestNpcSystem.manualMode = nil
+				forestNpcSystem.isBusy = false
+				restoreShiftLockAfterFarm()
+			end
+		end)
+		return true
+	end
+
+	function forestNpcSystem.toggleWalkToMonk()
+		if forestNpcSystem.manualMode == "monk" then
+			forestNpcSystem.stopManual()
+			setMonkStatus("Cancelled", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		local npc = forestNpcSystem.findWanderingMonk()
+		if not npc then
+			setMonkStatus("Monk not spawned", Color3.fromRGB(148, 163, 184))
+			return false
+		end
+		manualToken += 1
+		local myToken = manualToken
+		forestNpcSystem.manualMode = "monk"
+		forestNpcSystem.isBusy = true
+
+		task.spawn(function()
+			local reached = walkNearNpc(npc, 10, 120, function()
+				return manualToken ~= myToken
+			end, setMonkStatus, "Walking to Monk")
+			if reached and manualToken == myToken then
+				triggerNpcPrompt(npc)
+				setMonkStatus("At Monk!", Color3.fromRGB(134, 239, 172))
+			elseif manualToken == myToken then
+				setMonkStatus("Could not reach Monk", Color3.fromRGB(245, 140, 125))
+			end
+			if manualToken == myToken then
+				forestNpcSystem.manualMode = nil
+				forestNpcSystem.isBusy = false
+				restoreShiftLockAfterFarm()
+			end
+		end)
+		return true
+	end
+
+	local function runAutoMerchantVisit(npc)
+		local _, buyRem, talkingRem = getMerchantRemotes()
+		if not buyRem then return end
+		local deficits = forestNpcSystem.getMerchantDeficits()
+		if #deficits == 0 then return end
+
+		forestNpcSystem.isBusy = true
+		local reached = walkNearNpc(npc, 11, 110, function()
+			if not state.autoMerchantBuy or forestNpcSystem.manualMode ~= nil or killAuraEngaged then return true end
+			if type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive() then return true end
+			local s = worldSystem.getSnapshot()
+			return not s.isDay
+		end, setMerchantStatus, "Auto Merchant")
+
+		if reached and isRunning and state.autoMerchantBuy then
+			triggerNpcPrompt(npc)
+			task.wait(0.55)
+			local boughtAny = false
+			local stockedMap = nil
+			if #forestNpcSystem.merchantItems > 0 then
+				stockedMap = {}
+				for _, it in ipairs(forestNpcSystem.merchantItems) do
+					if type(it) == "table" and type(it.id) == "string" then
+						stockedMap[it.id] = it
+					end
+				end
+			end
+
+			for _, d in ipairs(forestNpcSystem.getMerchantDeficits()) do
+				if not isRunning or not state.autoMerchantBuy or killAuraEngaged then break end
+				if stockedMap and not stockedMap[d.id] then
+					continue
+				end
+				local meta = MERCHANT_ITEM_META[d.id]
+				local packSize = (stockedMap and stockedMap[d.id] and tonumber(stockedMap[d.id].amount)) or (meta and meta.pack) or 1
+				local tries = 0
+				while isRunning and state.autoMerchantBuy and not killAuraEngaged and tries < 40 do
+					tries += 1
+					local cur = forestNpcSystem.getItemOwnedCount(d.id)
+					local rem = d.target - cur
+					if rem <= 0 then break end
+					local packsNeeded = math.clamp(math.ceil(rem / math.max(1, packSize)), 1, 10)
+					setMerchantStatus(string.format("Auto Buy %s (%d/%d)...", d.id, cur, d.target), Color3.fromRGB(56, 189, 248))
+					local ok, res = pcall(function()
+						return buyRem:InvokeServer(d.id, packsNeeded)
+					end)
+					if ok and type(res) == "table" and res.ok then
+						boughtAny = true
+						task.wait(0.22)
+					else
+						break
+					end
+				end
+			end
+
+			if talkingRem then pcall(function() talkingRem:FireServer() end) end
+			if boughtAny then
+				setMerchantStatus("Auto Buy Done!", Color3.fromRGB(134, 239, 172))
+				merchantAutoCooldownUntil = os.clock() + 12
+			else
+				setMerchantStatus("Merchant: No matching stock / low coins", Color3.fromRGB(245, 190, 120))
+				merchantAutoCooldownUntil = os.clock() + 30
+			end
+		else
+			merchantAutoCooldownUntil = os.clock() + 15
+		end
+
+		forestNpcSystem.isBusy = false
+		restoreShiftLockAfterFarm()
+	end
+
+	local function runAutoMonkVisit(npc)
+		local _, learnRem, closedRem = getMonkRemotes()
+		if not learnRem then return end
+		local ms = forestNpcSystem.getMonkState()
+		if not ms.arkomOwned or ms.allOwned or #ms.needed == 0 then return end
+
+		forestNpcSystem.isBusy = true
+		local reached = walkNearNpc(npc, 10, 110, function()
+			if not state.autoMonkLearn or forestNpcSystem.manualMode ~= nil or killAuraEngaged then return true end
+			if type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive() then return true end
+			local s = worldSystem.getSnapshot()
+			return not s.isDay
+		end, setMonkStatus, "Auto Monk")
+
+		if reached and isRunning and state.autoMonkLearn then
+			triggerNpcPrompt(npc)
+			task.wait(0.55)
+			local learnedAny = false
+			local curState = forestNpcSystem.getMonkState()
+			for _, skillId in ipairs(curState.needed) do
+				if not isRunning or not state.autoMonkLearn or killAuraEngaged then break end
+				setMonkStatus("Auto Learning " .. skillId .. "...", Color3.fromRGB(251, 191, 36))
+				local ok, res = pcall(function()
+					return learnRem:InvokeServer(skillId)
+				end)
+				if ok and type(res) == "table" and res.ok then
+					learnedAny = true
+					if forestNpcSystem.monkSkills[skillId] then
+						forestNpcSystem.monkSkills[skillId].owned = true
+					end
+					task.wait(0.35)
+				end
+			end
+			if closedRem then pcall(function() closedRem:FireServer() end) end
+			if type(forestNpcSystem.onMonkDataUpdated) == "function" then
+				pcall(forestNpcSystem.onMonkDataUpdated)
+			end
+			if learnedAny then
+				setMonkStatus("Auto Learn Done!", Color3.fromRGB(134, 239, 172))
+				monkAutoCooldownUntil = os.clock() + 15
+			else
+				setMonkStatus("Monk: Need more SoulOrbs / Arkom", Color3.fromRGB(245, 190, 120))
+				monkAutoCooldownUntil = os.clock() + 35
+			end
+		else
+			monkAutoCooldownUntil = os.clock() + 15
+		end
+
+		forestNpcSystem.isBusy = false
+		restoreShiftLockAfterFarm()
+	end
+
+	function forestNpcSystem.startLoop()
+		local mOpen = select(1, getMerchantRemotes())
+		if mOpen and mOpen:IsA("RemoteEvent") then
+			table.insert(connections, mOpen.OnClientEvent:Connect(function(payload)
+				if not isRunning or type(payload) ~= "table" or type(payload.items) ~= "table" then return end
+				forestNpcSystem.merchantItems = payload.items
+				if type(forestNpcSystem.onMerchantItemsUpdated) == "function" then
+					pcall(forestNpcSystem.onMerchantItemsUpdated)
+				end
+			end))
+		end
+
+		local kOpen = select(1, getMonkRemotes())
+		if kOpen and kOpen:IsA("RemoteEvent") then
+			table.insert(connections, kOpen.OnClientEvent:Connect(function(payload)
+				if not isRunning or type(payload) ~= "table" or payload.stage ~= "skills" or type(payload.skills) ~= "table" then return end
+				for _, sid in ipairs({ "Z", "X" }) do
+					if type(payload.skills[sid]) == "table" then
+						forestNpcSystem.monkSkills[sid] = {
+							price = tonumber(payload.skills[sid].price) or 0,
+							owned = payload.skills[sid].owned == true,
+						}
+					end
+				end
+				if type(forestNpcSystem.onMonkDataUpdated) == "function" then
+					pcall(forestNpcSystem.onMonkDataUpdated)
+				end
+			end))
+		end
+
+		task.spawn(function()
+			while isRunning do
+				if currentZone ~= "Pran" then
+					task.wait(2.0)
+					continue
+				end
+
+				local ch = localPlayer.Character
+				local myRoot = ch and ch:FindFirstChild("HumanoidRootPart")
+				local merchant, mPos = forestNpcSystem.findWanderingMerchant()
+				local monk, kPos = forestNpcSystem.findWanderingMonk()
+
+				-- แจ้งเตือนเมื่อพ่อค้าพเนจรเกิดใหม่
+				if merchant and merchant ~= lastSeenMerchant then
+					lastSeenMerchant = merchant
+					if state.notifyMerchantSpawn then
+						local d = (myRoot and mPos) and math.floor((mPos - myRoot.Position).Magnitude) or 0
+						pcall(function()
+							StarterGui:SetCore("SendNotification", {
+								Title = "Leon Hub: พ่อค้าพเนจรเกิดแล้ว!",
+								Text = string.format("Wandering Merchant (%dm)", d),
+								Duration = 6,
+							})
+						end)
+					end
+				elseif not merchant then
+					lastSeenMerchant = nil
+				end
+
+				-- แจ้งเตือนเมื่อพระเกิดใหม่
+				if monk and monk ~= lastSeenMonk then
+					lastSeenMonk = monk
+					if state.notifyMonkSpawn then
+						local d = (myRoot and kPos) and math.floor((kPos - myRoot.Position).Magnitude) or 0
+						pcall(function()
+							StarterGui:SetCore("SendNotification", {
+								Title = "Leon Hub: พระเกิดแล้ว!",
+								Text = string.format("Wandering Monk (%dm)", d),
+								Duration = 6,
+							})
+						end)
+					end
+				elseif not monk then
+					lastSeenMonk = nil
+				end
+
+				-- ตอนเช้า (Day): ถ้าเปิดอัตโนมัติและเงื่อนไขครบ ให้เดินไปหาพระ/พ่อค้าเลย
+				local extractActive = (type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive())
+				local snap = worldSystem.getSnapshot()
+				local now = os.clock()
+				if snap.isDay and not extractActive and not forestNpcSystem.isBusy and forestNpcSystem.manualMode == nil
+					and not sleepSystem.isBusy and not killAuraEngaged and not autoEatEngaged and not isCharacterPossessed()
+				then
+					if state.autoMonkLearn and monk and now >= monkAutoCooldownUntil then
+						local ms = forestNpcSystem.getMonkState()
+						if ms.arkomOwned and not ms.allOwned and #ms.needed > 0 then
+							runAutoMonkVisit(monk)
+						end
+					elseif state.autoMerchantBuy and merchant and now >= merchantAutoCooldownUntil then
+						local coins = tonumber(localPlayer:GetAttribute("GhoulCoins")) or 0
+						if coins > 0 and #forestNpcSystem.getMerchantDeficits() > 0 then
+							runAutoMerchantVisit(merchant)
+						end
+					end
+				end
+
+				task.wait(1.5)
 			end
 		end)
 	end
@@ -8783,6 +9605,7 @@ local function buildLeonHubUI()
 			tab_Farm = "ฟาร์ม",
 			tab_Combat = "ต่อสู้",
 			tab_ESP = "ESP",
+			tab_NPC = "NPC",
 			tab_Lobby = "ล็อบบี้",
 			tab_World = "โลก",
 			tab_Settings = "ตั้งค่า",
@@ -8809,6 +9632,13 @@ local function buildLeonHubUI()
 
 			card_esp = "แสดงตำแหน่ง (ESP Overlays)",
 			card_graphics = "กราฟิกและวิสัยทัศน์ (Graphics & Vision)",
+
+			card_merchant = "พ่อค้าพเนจร (Wandering Merchant)",
+			card_monk = "พระ & เรียนวิชาอาคม (Monk Training)",
+			lbl_auto_merchant = "ซื้อของอัตโนมัติตอนเช้า (Auto Buy)",
+			lbl_notify_merchant = "แจ้งเตือนเมื่อพ่อค้าเกิด",
+			lbl_auto_monk = "เรียนวิชาอัตโนมัติตอนเช้า (Auto Learn)",
+			lbl_notify_monk = "แจ้งเตือนเมื่อพระเกิด",
 
 			card_autojoin = "เข้าป่าอัตโนมัติ (Auto Join Forest)",
 			card_shop = "ร้านค้าอัตโนมัติ (Shop Automation)",
@@ -8883,6 +9713,7 @@ local function buildLeonHubUI()
 			tab_Farm = "Farm",
 			tab_Combat = "Combat",
 			tab_ESP = "ESP",
+			tab_NPC = "NPC",
 			tab_Lobby = "Lobby",
 			tab_World = "World",
 			tab_Settings = "Settings",
@@ -8909,6 +9740,13 @@ local function buildLeonHubUI()
 
 			card_esp = "ESP Overlays",
 			card_graphics = "Graphics & Vision",
+
+			card_merchant = "Wandering Merchant",
+			card_monk = "Monk & Arkom Training",
+			lbl_auto_merchant = "Auto Buy at Dawn (Deficit)",
+			lbl_notify_merchant = "Notify Merchant Spawn",
+			lbl_auto_monk = "Auto Learn at Dawn",
+			lbl_notify_monk = "Notify Monk Spawn",
 
 			card_autojoin = "Auto Join Forest",
 			card_shop = "Shop Automation",
@@ -9024,6 +9862,10 @@ local function buildLeonHubUI()
 		lbl_exit_blood = "กลับล็อบบี้เมื่อเข้าคืนพระจันทร์สีเลือด",
 		lbl_exit_second = "โหวตกลับล็อบบี้ทันทีเมื่อ Second Life ทำงาน",
 		lbl_autorejoin = "เข้าล็อบบี้อัตโนมัติเมื่อหลุดหรือโดนเตะ",
+		lbl_auto_merchant = "เช้าแล้วพ่อค้าเกิดจะเดินไปซื้อจนครบจำนวนที่ตั้ง (ถ้าครบแล้วไม่ไป)",
+		lbl_notify_merchant = "เด้งแจ้งเตือนทันทีเมื่อพ่อค้าพเนจรเกิดในป่า",
+		lbl_auto_monk = "เช้าแล้วพระเกิด+มีอาคมจะเดินไปเรียน Z/X ให้เลย (เรียนครบแล้วไม่ไป)",
+		lbl_notify_monk = "เด้งแจ้งเตือนทันทีเมื่อพระเกิดในป่า",
 	}
 
 	local fontSizeRegistry = {} -- { { obj = GuiObject, base = number } }
@@ -9141,17 +9983,14 @@ local function buildLeonHubUI()
 		end
 	end
 
-	-- ScreenGui หลัก (แยกชื่อขาดจาก the parn.luau และรองรับ gethui/CoreGui/PlayerGui บนมือถือ)
+	-- ScreenGui หลัก (แยกชื่อขาดจาก the parn.luau)
 	screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "LeonHub_UI"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.DisplayOrder = 105
-	local uiParent = getSafeGuiParent()
-	if not pcall(function() screenGui.Parent = uiParent end) and playerGui then
-		screenGui.Parent = playerGui
-	end
+	screenGui.Parent = playerGui
 
 	-- ==========================================
 	-- ปุ่มลอย "LH" (ลากได้ทั้ง PC/มือถือ + จำตำแหน่ง)
@@ -9618,6 +10457,7 @@ local function buildLeonHubUI()
 		{ id = "Farm", i18nKey = "tab_Farm" },
 		{ id = "Combat", i18nKey = "tab_Combat" },
 		{ id = "ESP", i18nKey = "tab_ESP" },
+		{ id = "NPC", i18nKey = "tab_NPC" },
 		{ id = "World", i18nKey = "tab_World" },
 		{ id = "Settings", i18nKey = "tab_Settings" },
 	}
@@ -10009,6 +10849,7 @@ local function buildLeonHubUI()
 	local _, farmLeft, farmRight = createTwoColumnPage("Farm", false)
 	local _, combatLeft, combatRight = createTwoColumnPage("Combat", false)
 	local _, espLeft, espRight = createTwoColumnPage("ESP", false)
+	local _, npcLeft, npcRight = createTwoColumnPage("NPC", false)
 	local _, lobbyLeft, lobbyRight = createTwoColumnPage("Lobby", false)
 	local _, worldLeft, worldRight = createTwoColumnPage("World", false)
 	local _, settingsLeft, settingsRight = createTwoColumnPage("Settings", false)
@@ -11571,13 +12412,561 @@ local function buildLeonHubUI()
 	buildEspTab()
 
 	-- ==========================================
+	-- TAB NPC: FOREST NPCs (Left: Wandering Merchant | Right: Wandering Monk)
+	-- ==========================================
+	local function buildNpcTab()
+		-- Left: พ่อค้าพเนจร (Wandering Merchant)
+		local merchantCard = createSectionCard(npcLeft, "card_merchant", "FOREST", 1, true)
+
+		local merchantInfoLbl = Instance.new("TextLabel")
+		merchantInfoLbl.LayoutOrder = 1
+		merchantInfoLbl.Size = UDim2.new(1, 0, 0, 18)
+		merchantInfoLbl.BackgroundTransparency = 1
+		merchantInfoLbl.Text = "Checking Wandering Merchant..."
+		merchantInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+		merchantInfoLbl.TextSize = 11
+		merchantInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
+		merchantInfoLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		merchantInfoLbl.ZIndex = 10
+		applyFont(merchantInfoLbl, "SemiBold")
+		merchantInfoLbl.Parent = merchantCard
+
+		local autoMerchantSwitch = createSwitchRow(merchantCard, "lbl_auto_merchant", "Day: Auto-walk & buy missing items to target", state.autoMerchantBuy, 2, function(v)
+			state.autoMerchantBuy = v
+			configManager.save()
+			refreshActivityIndicators()
+		end, true)
+
+		local notifyMerchantSwitch = createSwitchRow(merchantCard, "lbl_notify_merchant", "Popup notification when Merchant spawns", state.notifyMerchantSpawn, 3, function(v)
+			state.notifyMerchantSpawn = v
+			configManager.save()
+		end, true)
+
+		local walkMerchantBtn = Instance.new("TextButton")
+		walkMerchantBtn.LayoutOrder = 4
+		walkMerchantBtn.Size = UDim2.new(1, 0, 0, 30)
+		walkMerchantBtn.BackgroundColor3 = THEME.AccentDark
+		walkMerchantBtn.BorderSizePixel = 0
+		walkMerchantBtn.AutoButtonColor = false
+		walkMerchantBtn.Text = "เดินไปหาพ่อค้า & เปิดร้าน (Walk to Merchant)"
+		walkMerchantBtn.TextColor3 = THEME.TextPrimary
+		walkMerchantBtn.TextSize = 11
+		walkMerchantBtn.ZIndex = 10
+		applyFont(walkMerchantBtn, "Bold")
+		walkMerchantBtn.Parent = merchantCard
+		addCorner(walkMerchantBtn, 7)
+		registerAccent(walkMerchantBtn, "BackgroundColor3", "accentDark")
+
+		-- ตั้งจำนวนเป้าหมายสินค้าแต่ละรายการ (0 = ไม่ซื้อ)
+		local targetBox = Instance.new("Frame")
+		targetBox.LayoutOrder = 5
+		targetBox.Size = UDim2.new(1, 0, 0, 0)
+		targetBox.AutomaticSize = Enum.AutomaticSize.Y
+		targetBox.BackgroundColor3 = THEME.InputBg
+		targetBox.BorderSizePixel = 0
+		targetBox.ZIndex = 9
+		targetBox.Parent = merchantCard
+		addCorner(targetBox, 7)
+		addStroke(targetBox, THEME.BorderSoft, 1, 0)
+
+		local tbPad = Instance.new("UIPadding")
+		tbPad.PaddingTop = UDim.new(0, 6)
+		tbPad.PaddingBottom = UDim.new(0, 6)
+		tbPad.PaddingLeft = UDim.new(0, 8)
+		tbPad.PaddingRight = UDim.new(0, 8)
+		tbPad.Parent = targetBox
+
+		local tbLay = Instance.new("UIListLayout")
+		tbLay.Padding = UDim.new(0, 5)
+		tbLay.SortOrder = Enum.SortOrder.LayoutOrder
+		tbLay.Parent = targetBox
+
+		local tbTitle = Instance.new("TextLabel")
+		tbTitle.LayoutOrder = 1
+		tbTitle.Size = UDim2.new(1, 0, 0, 15)
+		tbTitle.BackgroundTransparency = 1
+		tbTitle.Text = "เป้าหมายจำนวนซื้อ (ตั้ง 0 = ไม่ซื้อ)"
+		tbTitle.TextColor3 = THEME.TextSecondary
+		tbTitle.TextSize = 10
+		tbTitle.TextXAlignment = Enum.TextXAlignment.Left
+		tbTitle.ZIndex = 10
+		applyFont(tbTitle, "SemiBold")
+		tbTitle.Parent = targetBox
+
+		local targetValueLabels = {}
+		local function refreshMerchantTargetRows()
+			for _, itemId in ipairs(forestNpcSystem.ITEM_ORDER) do
+				local lbl = targetValueLabels[itemId]
+				if lbl and lbl.Parent then
+					local have = forestNpcSystem.getItemOwnedCount(itemId)
+					local tgt = math.max(0, math.floor(tonumber(state.merchantTargets and state.merchantTargets[itemId]) or 0))
+					lbl.Text = (tgt > 0) and string.format("%d / %d", have, tgt) or string.format("%d (OFF)", have)
+					lbl.TextColor3 = (tgt > 0 and have < tgt) and Color3.fromRGB(251, 191, 36)
+						or (tgt > 0 and Color3.fromRGB(134, 239, 172) or THEME.TextMuted)
+				end
+			end
+		end
+
+		for idx, itemId in ipairs(forestNpcSystem.ITEM_ORDER) do
+			local meta = forestNpcSystem.ITEM_META[itemId]
+			local step = (itemId == "Bandage") and 2 or 100
+			local maxV = (meta and meta.cap) or 3000
+
+			local row = Instance.new("Frame")
+			row.LayoutOrder = idx + 1
+			row.Size = UDim2.new(1, 0, 0, 24)
+			row.BackgroundTransparency = 1
+			row.ZIndex = 10
+			row.Parent = targetBox
+
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(0.42, 0, 1, 0)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Text = itemId
+			nameLbl.TextColor3 = THEME.TextPrimary
+			nameLbl.TextSize = 10
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.ZIndex = 11
+			applyFont(nameLbl, "Medium")
+			nameLbl.Parent = row
+
+			local valLbl = Instance.new("TextLabel")
+			valLbl.Size = UDim2.new(0.32, 0, 1, 0)
+			valLbl.Position = UDim2.new(0.42, 0, 0, 0)
+			valLbl.BackgroundTransparency = 1
+			valLbl.Text = "0 / 0"
+			valLbl.TextColor3 = THEME.TextSecondary
+			valLbl.TextSize = 10
+			valLbl.TextXAlignment = Enum.TextXAlignment.Right
+			valLbl.ZIndex = 11
+			applyFont(valLbl, "SemiBold")
+			valLbl.Parent = row
+			targetValueLabels[itemId] = valLbl
+
+			local minusBtn = Instance.new("TextButton")
+			minusBtn.Size = UDim2.fromOffset(22, 20)
+			minusBtn.Position = UDim2.new(1, -48, 0.5, -10)
+			minusBtn.BackgroundColor3 = THEME.ControlBg
+			minusBtn.BorderSizePixel = 0
+			minusBtn.Text = "-"
+			minusBtn.TextColor3 = THEME.TextPrimary
+			minusBtn.TextSize = 12
+			minusBtn.ZIndex = 11
+			applyFont(minusBtn, "Bold")
+			minusBtn.Parent = row
+			addCorner(minusBtn, 5)
+
+			local plusBtn = Instance.new("TextButton")
+			plusBtn.Size = UDim2.fromOffset(22, 20)
+			plusBtn.Position = UDim2.new(1, -22, 0.5, -10)
+			plusBtn.BackgroundColor3 = THEME.ControlBg
+			plusBtn.BorderSizePixel = 0
+			plusBtn.Text = "+"
+			plusBtn.TextColor3 = THEME.TextPrimary
+			plusBtn.TextSize = 12
+			plusBtn.ZIndex = 11
+			applyFont(plusBtn, "Bold")
+			plusBtn.Parent = row
+			addCorner(plusBtn, 5)
+
+			table.insert(connections, minusBtn.Activated:Connect(function()
+				state.merchantTargets = state.merchantTargets or {}
+				local cur = tonumber(state.merchantTargets[itemId]) or 0
+				state.merchantTargets[itemId] = math.max(0, cur - step)
+				refreshMerchantTargetRows()
+				configManager.save()
+			end))
+			table.insert(connections, plusBtn.Activated:Connect(function()
+				state.merchantTargets = state.merchantTargets or {}
+				local cur = tonumber(state.merchantTargets[itemId]) or 0
+				state.merchantTargets[itemId] = math.min(maxV, cur + step)
+				refreshMerchantTargetRows()
+				configManager.save()
+			end))
+		end
+		refreshMerchantTargetRows()
+
+		-- ซื้อด่วนจากรายการสดของพ่อค้า (อัปเดตเมื่อเปิดร้านพ่อค้า)
+		local quickBuyQty = 1
+		local quickQtyBar = Instance.new("Frame")
+		quickQtyBar.LayoutOrder = 6
+		quickQtyBar.Size = UDim2.new(1, 0, 0, 24)
+		quickQtyBar.BackgroundTransparency = 1
+		quickQtyBar.ZIndex = 10
+		quickQtyBar.Parent = merchantCard
+
+		local qTitle = Instance.new("TextLabel")
+		qTitle.Size = UDim2.new(0.45, 0, 1, 0)
+		qTitle.BackgroundTransparency = 1
+		qTitle.Text = "ซื้อด่วน (Quick Buy):"
+		qTitle.TextColor3 = THEME.TextSecondary
+		qTitle.TextSize = 10
+		qTitle.TextXAlignment = Enum.TextXAlignment.Left
+		qTitle.ZIndex = 11
+		applyFont(qTitle, "SemiBold")
+		qTitle.Parent = quickQtyBar
+
+		local qtyBtns = {}
+		local function refreshQtyBtns()
+			for _, q in ipairs({ 1, 5, 10 }) do
+				local b = qtyBtns[q]
+				if b then
+					local active = (quickBuyQty == q)
+					b.BackgroundColor3 = active and THEME.AccentDark or THEME.ControlBg
+					b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+				end
+			end
+		end
+		for idx, q in ipairs({ 1, 5, 10 }) do
+			local b = Instance.new("TextButton")
+			b.Size = UDim2.fromOffset(36, 20)
+			b.Position = UDim2.new(1, -((4 - idx) * 40) + 4, 0.5, -10)
+			b.BackgroundColor3 = THEME.ControlBg
+			b.BorderSizePixel = 0
+			b.Text = "x" .. tostring(q)
+			b.TextColor3 = THEME.TextSecondary
+			b.TextSize = 10
+			b.ZIndex = 11
+			applyFont(b, "Bold")
+			b.Parent = quickQtyBar
+			addCorner(b, 5)
+			qtyBtns[q] = b
+			table.insert(connections, b.Activated:Connect(function()
+				quickBuyQty = q
+				refreshQtyBtns()
+			end))
+		end
+		refreshQtyBtns()
+
+		local liveItemsBox = Instance.new("Frame")
+		liveItemsBox.LayoutOrder = 7
+		liveItemsBox.Size = UDim2.new(1, 0, 0, 0)
+		liveItemsBox.AutomaticSize = Enum.AutomaticSize.Y
+		liveItemsBox.BackgroundTransparency = 1
+		liveItemsBox.ZIndex = 10
+		liveItemsBox.Parent = merchantCard
+
+		local liLay = Instance.new("UIListLayout")
+		liLay.Padding = UDim.new(0, 4)
+		liLay.SortOrder = Enum.SortOrder.LayoutOrder
+		liLay.Parent = liveItemsBox
+
+		local function rebuildMerchantLiveItems()
+			for _, c in ipairs(liveItemsBox:GetChildren()) do
+				if not c:IsA("UIListLayout") then c:Destroy() end
+			end
+			local items = forestNpcSystem.merchantItems or {}
+			if #items == 0 then
+				local hint = Instance.new("TextLabel")
+				hint.Size = UDim2.new(1, 0, 0, 18)
+				hint.BackgroundTransparency = 1
+				hint.Text = "กด 'เดินไปหาพ่อค้า & เปิดร้าน' เพื่อโหลดรายการสินค้า"
+				hint.TextColor3 = THEME.TextMuted
+				hint.TextSize = 10
+				hint.TextXAlignment = Enum.TextXAlignment.Left
+				hint.ZIndex = 11
+				applyFont(hint, "Medium")
+				hint.Parent = liveItemsBox
+				return
+			end
+			for i, it in ipairs(items) do
+				if type(it) == "table" and type(it.id) == "string" then
+					local r = Instance.new("Frame")
+					r.LayoutOrder = i
+					r.Size = UDim2.new(1, 0, 0, 26)
+					r.BackgroundColor3 = THEME.ControlBg
+					r.BorderSizePixel = 0
+					r.ZIndex = 11
+					r.Parent = liveItemsBox
+					addCorner(r, 6)
+
+					local nl = Instance.new("TextLabel")
+					nl.Size = UDim2.new(1, -72, 1, 0)
+					nl.Position = UDim2.fromOffset(8, 0)
+					nl.BackgroundTransparency = 1
+					nl.Text = string.format("%s  (%d Coins)", it.id, tonumber(it.price) or 0)
+					nl.TextColor3 = THEME.TextPrimary
+					nl.TextSize = 10
+					nl.TextXAlignment = Enum.TextXAlignment.Left
+					nl.TextTruncate = Enum.TextTruncate.AtEnd
+					nl.ZIndex = 12
+					applyFont(nl, "Medium")
+					nl.Parent = r
+
+					local bb = Instance.new("TextButton")
+					bb.Size = UDim2.fromOffset(56, 20)
+					bb.Position = UDim2.new(1, -60, 0.5, -10)
+					bb.BackgroundColor3 = THEME.Emerald
+					bb.BorderSizePixel = 0
+					bb.Text = "Buy"
+					bb.TextColor3 = THEME.TextPrimary
+					bb.TextSize = 10
+					bb.ZIndex = 12
+					applyFont(bb, "Bold")
+					bb.Parent = r
+					addCorner(bb, 5)
+
+					local capturedId = it.id
+					bb.Activated:Connect(function()
+						forestNpcSystem.buyMerchantItemNow(capturedId, quickBuyQty)
+					end)
+				end
+			end
+		end
+		rebuildMerchantLiveItems()
+		forestNpcSystem.onMerchantItemsUpdated = rebuildMerchantLiveItems
+
+		-- Right: พระ & เรียนวิชาอาคม (Wandering Monk)
+		local monkCard = createSectionCard(npcRight, "card_monk", "FOREST", 1, true)
+
+		local monkInfoLbl = Instance.new("TextLabel")
+		monkInfoLbl.LayoutOrder = 1
+		monkInfoLbl.Size = UDim2.new(1, 0, 0, 18)
+		monkInfoLbl.BackgroundTransparency = 1
+		monkInfoLbl.Text = "Checking Wandering Monk..."
+		monkInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+		monkInfoLbl.TextSize = 11
+		monkInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
+		monkInfoLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		monkInfoLbl.ZIndex = 10
+		applyFont(monkInfoLbl, "SemiBold")
+		monkInfoLbl.Parent = monkCard
+
+		local monkReqLbl = Instance.new("TextLabel")
+		monkReqLbl.LayoutOrder = 2
+		monkReqLbl.Size = UDim2.new(1, 0, 0, 16)
+		monkReqLbl.BackgroundTransparency = 1
+		monkReqLbl.Text = "Arkom: -  •  SoulOrbs: 0"
+		monkReqLbl.TextColor3 = THEME.TextSecondary
+		monkReqLbl.TextSize = 10
+		monkReqLbl.TextXAlignment = Enum.TextXAlignment.Left
+		monkReqLbl.ZIndex = 10
+		applyFont(monkReqLbl, "Medium")
+		monkReqLbl.Parent = monkCard
+
+		local autoMonkSwitch = createSwitchRow(monkCard, "lbl_auto_monk", "Day: Auto-walk & learn Z/X if eligible (skips if owned)", state.autoMonkLearn, 3, function(v)
+			state.autoMonkLearn = v
+			configManager.save()
+			refreshActivityIndicators()
+		end, true)
+
+		local notifyMonkSwitch = createSwitchRow(monkCard, "lbl_notify_monk", "Popup notification when Monk spawns", state.notifyMonkSpawn, 4, function(v)
+			state.notifyMonkSpawn = v
+			configManager.save()
+		end, true)
+
+		local walkMonkBtn = Instance.new("TextButton")
+		walkMonkBtn.LayoutOrder = 5
+		walkMonkBtn.Size = UDim2.new(1, 0, 0, 30)
+		walkMonkBtn.BackgroundColor3 = THEME.Amber
+		walkMonkBtn.BorderSizePixel = 0
+		walkMonkBtn.AutoButtonColor = false
+		walkMonkBtn.Text = "เดินไปหาพระ (Walk to Monk)"
+		walkMonkBtn.TextColor3 = THEME.TextPrimary
+		walkMonkBtn.TextSize = 11
+		walkMonkBtn.ZIndex = 10
+		applyFont(walkMonkBtn, "Bold")
+		walkMonkBtn.Parent = monkCard
+		addCorner(walkMonkBtn, 7)
+
+		local learnZBtn = Instance.new("TextButton")
+		learnZBtn.LayoutOrder = 6
+		learnZBtn.Size = UDim2.new(1, 0, 0, 30)
+		learnZBtn.BackgroundColor3 = THEME.ControlBg
+		learnZBtn.BorderSizePixel = 0
+		learnZBtn.AutoButtonColor = false
+		learnZBtn.Text = "เรียนสกิล Z — อาคม (Arkom)"
+		learnZBtn.TextColor3 = THEME.TextPrimary
+		learnZBtn.TextSize = 11
+		learnZBtn.ZIndex = 10
+		applyFont(learnZBtn, "Bold")
+		learnZBtn.Parent = monkCard
+		addCorner(learnZBtn, 7)
+
+		local learnXBtn = Instance.new("TextButton")
+		learnXBtn.LayoutOrder = 7
+		learnXBtn.Size = UDim2.new(1, 0, 0, 30)
+		learnXBtn.BackgroundColor3 = THEME.ControlBg
+		learnXBtn.BorderSizePixel = 0
+		learnXBtn.AutoButtonColor = false
+		learnXBtn.Text = "เรียนสกิล X — บาเรีย (Barrier)"
+		learnXBtn.TextColor3 = THEME.TextPrimary
+		learnXBtn.TextSize = 11
+		learnXBtn.ZIndex = 10
+		applyFont(learnXBtn, "Bold")
+		learnXBtn.Parent = monkCard
+		addCorner(learnXBtn, 7)
+
+		-- กล่องแสดงเงื่อนไขการเรียนวิชาจากพระแบบละเอียด + เช็กสถานะสด
+		local monkCondBox = Instance.new("Frame")
+		monkCondBox.LayoutOrder = 8
+		monkCondBox.Size = UDim2.new(1, 0, 0, 0)
+		monkCondBox.AutomaticSize = Enum.AutomaticSize.Y
+		monkCondBox.BackgroundColor3 = THEME.InputBg
+		monkCondBox.BorderSizePixel = 0
+		monkCondBox.ZIndex = 9
+		monkCondBox.Parent = monkCard
+		addCorner(monkCondBox, 7)
+		addStroke(monkCondBox, THEME.BorderSoft, 1, 0)
+
+		local mcPad = Instance.new("UIPadding")
+		mcPad.PaddingTop = UDim.new(0, 6)
+		mcPad.PaddingBottom = UDim.new(0, 6)
+		mcPad.PaddingLeft = UDim.new(0, 8)
+		mcPad.PaddingRight = UDim.new(0, 8)
+		mcPad.Parent = monkCondBox
+
+		local mcLay = Instance.new("UIListLayout")
+		mcLay.Padding = UDim.new(0, 3)
+		mcLay.SortOrder = Enum.SortOrder.LayoutOrder
+		mcLay.Parent = monkCondBox
+
+		local mcTitle = Instance.new("TextLabel")
+		mcTitle.LayoutOrder = 1
+		mcTitle.Size = UDim2.new(1, 0, 0, 15)
+		mcTitle.BackgroundTransparency = 1
+		mcTitle.Text = "เงื่อนไขการเรียนวิชาอาคม (Requirements)"
+		mcTitle.TextColor3 = Color3.fromRGB(251, 191, 36)
+		mcTitle.TextSize = 10
+		mcTitle.TextXAlignment = Enum.TextXAlignment.Left
+		mcTitle.ZIndex = 10
+		applyFont(mcTitle, "Bold")
+		mcTitle.Parent = monkCondBox
+
+		local monkCondLbl = Instance.new("TextLabel")
+		monkCondLbl.LayoutOrder = 2
+		monkCondLbl.Size = UDim2.new(1, 0, 0, 0)
+		monkCondLbl.AutomaticSize = Enum.AutomaticSize.Y
+		monkCondLbl.BackgroundTransparency = 1
+		monkCondLbl.Text = ""
+		monkCondLbl.TextColor3 = THEME.TextSecondary
+		monkCondLbl.TextSize = 10
+		monkCondLbl.TextWrapped = true
+		monkCondLbl.TextXAlignment = Enum.TextXAlignment.Left
+		monkCondLbl.TextYAlignment = Enum.TextYAlignment.Top
+		monkCondLbl.ZIndex = 10
+		applyFont(monkCondLbl, "Medium")
+		monkCondLbl.Parent = monkCondBox
+
+		local function refreshMonkButtons()
+			local ms = forestNpcSystem.getMonkState()
+			monkReqLbl.Text = string.format("อาคม (Arkom): %s  •  SoulOrbs: %d", ms.arkomOwned and "มีแล้ว ✓" or "ยังไม่มี", ms.souls)
+			monkReqLbl.TextColor3 = ms.arkomOwned and Color3.fromRGB(134, 239, 172) or Color3.fromRGB(245, 190, 120)
+
+			local priceZ = forestNpcSystem.monkSkills.Z and forestNpcSystem.monkSkills.Z.price or 0
+			local priceX = forestNpcSystem.monkSkills.X and forestNpcSystem.monkSkills.X.price or 0
+			if ms.ownZ then
+				learnZBtn.Text = "สกิล Z — อาคม (เรียนแล้ว ✓)"
+				learnZBtn.BackgroundColor3 = Color3.fromRGB(22, 101, 52)
+			else
+				learnZBtn.Text = (priceZ > 0) and string.format("เรียนสกิล Z — อาคม (%d Soul)", priceZ) or "เรียนสกิล Z — อาคม (Arkom)"
+				learnZBtn.BackgroundColor3 = THEME.AccentDark
+			end
+			if ms.ownX then
+				learnXBtn.Text = "สกิล X — บาเรีย (เรียนแล้ว ✓)"
+				learnXBtn.BackgroundColor3 = Color3.fromRGB(22, 101, 52)
+			else
+				learnXBtn.Text = (priceX > 0) and string.format("เรียนสกิล X — บาเรีย (%d Soul)", priceX) or "เรียนสกิล X — บาเรีย (Barrier)"
+				learnXBtn.BackgroundColor3 = THEME.AccentDark
+			end
+
+			local zPriceTxt = ms.ownZ and "เรียนแล้ว ✓"
+				or ((priceZ > 0) and string.format("ใช้ %d Soul (%s)", priceZ, (ms.souls >= priceZ) and "พอ ✓" or ("ขาดอีก " .. tostring(priceZ - ms.souls))) or "รอคุยพระเพื่อดูราคา Soul")
+			local xPriceTxt = ms.ownX and "เรียนแล้ว ✓"
+				or ((priceX > 0) and string.format("ใช้ %d Soul (%s)", priceX, (ms.souls >= priceX) and "พอ ✓" or ("ขาดอีก " .. tostring(priceX - ms.souls))) or "รอคุยพระเพื่อดูราคา Soul")
+			local arkomLine = ms.arkomOwned
+				and "✓ 1. ไอเทมอาคม (Arkom): มีแล้ว"
+				or "✗ 1. ไอเทมอาคม (Arkom): ดรอปจาก ผีเปรต / กระหัง / กระสือ"
+			local zLine = "• 2. สกิล Z (อาคม): " .. zPriceTxt
+			local xLine = "• 3. สกิล X (บาเรีย): " .. xPriceTxt
+			local autoLine = ms.allOwned
+				and "✓ 4. เรียนครบทั้ง 2 วิชาแล้ว (Auto จะไม่เดินไปหาพระอีก)"
+				or "• 4. Auto Learn: ตอนเช้า + พระเกิด + มีอาคม + Soul พอ (≤ 22m)"
+			monkCondLbl.Text = arkomLine .. "\n" .. zLine .. "\n" .. xLine .. "\n" .. autoLine
+		end
+		refreshMonkButtons()
+		forestNpcSystem.onMonkDataUpdated = refreshMonkButtons
+
+		table.insert(connections, walkMerchantBtn.Activated:Connect(function()
+			forestNpcSystem.toggleWalkToMerchant()
+		end))
+		table.insert(connections, walkMonkBtn.Activated:Connect(function()
+			forestNpcSystem.toggleWalkToMonk()
+		end))
+		table.insert(connections, learnZBtn.Activated:Connect(function()
+			forestNpcSystem.learnMonkSkillNow("Z")
+		end))
+		table.insert(connections, learnXBtn.Activated:Connect(function()
+			forestNpcSystem.learnMonkSkillNow("X")
+		end))
+
+		table.insert(resetUICallbacks, function()
+			autoMerchantSwitch.setValue(state.autoMerchantBuy)
+			notifyMerchantSwitch.setValue(state.notifyMerchantSpawn)
+			autoMonkSwitch.setValue(state.autoMonkLearn)
+			notifyMonkSwitch.setValue(state.notifyMonkSpawn)
+			refreshMerchantTargetRows()
+			refreshMonkButtons()
+		end)
+
+		task.spawn(function()
+			while isRunning do
+				if merchantInfoLbl and merchantInfoLbl.Parent then
+					local ch = localPlayer.Character
+					local myRoot = ch and ch:FindFirstChild("HumanoidRootPart")
+					local coins = tonumber(localPlayer:GetAttribute("GhoulCoins")) or 0
+					local mNpc, mPos = forestNpcSystem.findWanderingMerchant()
+					if forestNpcSystem.isBusy and forestNpcSystem.merchantStatus ~= "Idle" then
+						merchantInfoLbl.Text = forestNpcSystem.merchantStatus
+						merchantInfoLbl.TextColor3 = forestNpcSystem.merchantStatusColor or Color3.fromRGB(56, 189, 248)
+					elseif mNpc and mPos then
+						local d = myRoot and math.floor((mPos - myRoot.Position).Magnitude) or 0
+						merchantInfoLbl.Text = string.format("พบพ่อค้า (%dm) • Coins: %d", d, coins)
+						merchantInfoLbl.TextColor3 = Color3.fromRGB(56, 189, 248)
+					else
+						merchantInfoLbl.Text = string.format("พ่อค้ายังไม่เกิด • Coins: %d", coins)
+						merchantInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+					end
+					walkMerchantBtn.Text = (forestNpcSystem.manualMode == "merchant")
+						and "ยกเลิกเดินไปพ่อค้า (Cancel)"
+						or "เดินไปหาพ่อค้า & เปิดร้าน (Walk to Merchant)"
+
+					local kNpc, kPos = forestNpcSystem.findWanderingMonk()
+					if forestNpcSystem.isBusy and forestNpcSystem.monkStatus ~= "Idle" then
+						monkInfoLbl.Text = forestNpcSystem.monkStatus
+						monkInfoLbl.TextColor3 = forestNpcSystem.monkStatusColor or Color3.fromRGB(251, 191, 36)
+					elseif kNpc and kPos then
+						local d = myRoot and math.floor((kPos - myRoot.Position).Magnitude) or 0
+						monkInfoLbl.Text = string.format("พบพระ (%dm)", d)
+						monkInfoLbl.TextColor3 = Color3.fromRGB(251, 191, 36)
+					else
+						monkInfoLbl.Text = "พระยังไม่เกิดในป่า"
+						monkInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+					end
+					walkMonkBtn.Text = (forestNpcSystem.manualMode == "monk")
+						and "ยกเลิกเดินไปหาพระ (Cancel)"
+						or "เดินไปหาพระ (Walk to Monk)"
+
+					refreshMerchantTargetRows()
+					refreshMonkButtons()
+				end
+				task.wait(0.8)
+			end
+		end)
+	end
+	buildNpcTab()
+
+	-- ==========================================
 	-- TAB 5: LOBBY (Left: Auto Join + Shop | Right: Perk Gacha + Redeem Codes)
 	-- ==========================================
 	local function buildLobbyTab()
 		-- Left 1: Auto Join Forest
 		local joinCard = createSectionCard(lobbyLeft, "card_autojoin", "LOBBY", 1, true)
-		local DIFFICULTIES = { "NORMAL", "HARD", "NIGHTMARE" }
+		local DIFFICULTIES = { "EASY", "NORMAL", "HARD", "NIGHTMARE" }
+		local DIFF_MIN_LEVEL = { EASY = 0, NORMAL = 20, HARD = 75, NIGHTMARE = 150 }
 		local DIFF_COLORS = {
+			EASY = Color3.fromRGB(34, 156, 132),
 			NORMAL = Color3.fromRGB(30, 148, 86),
 			HARD = Color3.fromRGB(198, 122, 34),
 			NIGHTMARE = Color3.fromRGB(190, 52, 58),
@@ -11640,7 +13029,7 @@ local function buildLeonHubUI()
 		for i, d in ipairs(DIFFICULTIES) do
 			local b = Instance.new("TextButton")
 			b.LayoutOrder = i
-			b.Size = UDim2.new(1 / 3, -3, 1, 0)
+			b.Size = UDim2.new(1 / #DIFFICULTIES, -3, 1, 0)
 			b.BackgroundColor3 = THEME.InputBg
 			b.BorderSizePixel = 0
 			b.AutoButtonColor = false
@@ -11678,6 +13067,57 @@ local function buildLeonHubUI()
 			return remotes and remotes:FindFirstChild("QueueRemote")
 		end
 
+		local partyRoomState = {
+			inRoom = false,
+			phase = "idle",
+			mode = nil,
+			isHost = true,
+			enteredAt = 0,
+		}
+		do
+			local qr = getQueueRemote()
+			if qr and qr:IsA("RemoteEvent") then
+				table.insert(connections, qr.OnClientEvent:Connect(function(action, payload)
+					if not isRunning then return end
+					if action == "State" then
+						if type(payload) == "table" and payload.phase ~= "idle" then
+							if not partyRoomState.inRoom then
+								partyRoomState.enteredAt = os.clock()
+							end
+							partyRoomState.inRoom = true
+							partyRoomState.phase = tostring(payload.phase or "waiting")
+							if type(payload.mode) == "string" then
+								partyRoomState.mode = payload.mode
+							end
+							if payload.isHost ~= nil then
+								partyRoomState.isHost = (payload.isHost == true)
+							end
+						else
+							partyRoomState.inRoom = false
+							partyRoomState.phase = "idle"
+							partyRoomState.mode = nil
+							partyRoomState.isHost = true
+						end
+					end
+				end))
+			end
+		end
+
+		local function isInPartyRoom()
+			if partyRoomState.inRoom == true then
+				return true
+			end
+			if localPlayer:GetAttribute("InPartyRoom") == true then
+				return true
+			end
+			local pg = playerGui or localPlayer:FindFirstChildOfClass("PlayerGui")
+			local pUi = pg and pg:FindFirstChild("PartyUi")
+			if pUi and pUi:IsA("ScreenGui") and pUi.Enabled then
+				return true
+			end
+			return false
+		end
+
 		local function walkToPad(char, myHum, myRoot, destPos)
 			local path = PathfindingService:CreatePath({ AgentRadius = 2.5, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 6 })
 			local okPath = pcall(function() path:ComputeAsync(myRoot.Position, destPos) end)
@@ -11686,13 +13126,13 @@ local function buildLeonHubUI()
 				local waypoints = path:GetWaypoints()
 				for i, wp in ipairs(waypoints) do
 					if not isRunning or not state.autoJoinForest then return false end
-					if localPlayer:GetAttribute("InPartyRoom") == true then return true end
+					if isInPartyRoom() then return true end
 					if not myHum.Parent or myHum.Health <= 0 or not myRoot.Parent then return false end
 					if wp.Action == Enum.PathWaypointAction.Jump then triggerSafeJump(char, myHum) end
 					local wpStart = os.clock()
 					myHum:MoveTo(wp.Position)
 					while isRunning and state.autoJoinForest and myHum.Parent and myRoot.Parent do
-						if localPlayer:GetAttribute("InPartyRoom") == true then return true end
+						if isInPartyRoom() then return true end
 						local distToPad = (destPos - myRoot.Position).Magnitude
 						setForestStatus(string.format("Walking to Forest (%dm)...", math.floor(distToPad)), Color3.fromRGB(245, 205, 110))
 						local wpFlatDist = Vector3.new(wp.Position.X - myRoot.Position.X, 0, wp.Position.Z - myRoot.Position.Z).Magnitude
@@ -11705,7 +13145,7 @@ local function buildLeonHubUI()
 			end
 			local fallbackStart = os.clock()
 			while isRunning and state.autoJoinForest and myHum.Parent and myRoot.Parent do
-				if localPlayer:GetAttribute("InPartyRoom") == true then return true end
+				if isInPartyRoom() then return true end
 				local distToPad = (destPos - myRoot.Position).Magnitude
 				setForestStatus(string.format("Entering Forest Pad (%dm)...", math.floor(distToPad)), Color3.fromRGB(245, 205, 110))
 				stepChaseMovement(ctx, char, myHum, myRoot, destPos, nil, 3.0)
@@ -11713,7 +13153,24 @@ local function buildLeonHubUI()
 				if os.clock() - fallbackStart > 25 then break end
 				task.wait(0.06)
 			end
-			return localPlayer:GetAttribute("InPartyRoom") == true
+			return isInPartyRoom()
+		end
+
+		local function resolveAllowedMode(wanted)
+			local lv = tonumber(localPlayer:GetAttribute("Level"))
+			if not lv then
+				return wanted
+			end
+			if lv >= (DIFF_MIN_LEVEL[wanted] or 0) then
+				return wanted
+			end
+			local best = "EASY"
+			for _, d in ipairs(DIFFICULTIES) do
+				if lv >= (DIFF_MIN_LEVEL[d] or 0) then
+					best = d
+				end
+			end
+			return best
 		end
 
 		local isJoiningForest = false
@@ -11721,76 +13178,125 @@ local function buildLeonHubUI()
 			if isJoiningForest then return end
 			isJoiningForest = true
 			task.spawn(function()
-				local queueRemote = getQueueRemote()
-				local padPos = getForestPadTarget()
-				if not queueRemote or not padPos then
-					isJoiningForest = false
-					setForestStatus("Saved ON (Auto-runs in Lobby)", Color3.fromRGB(147, 197, 253))
-					return
-				end
-				if currentZone == "Lobby" and (state.autoSellMeat or state.autoBuyAmmo or state.autoBuyBandage) then
-					local waitShopStart = os.clock()
-					while isRunning and state.autoJoinForest and (lobbyShop.isBusy or lobbyShop.hasPendingWork()) and (os.clock() - waitShopStart) < 35 do
-						setForestStatus("Shop first: Selling/Buying...", Color3.fromRGB(245, 205, 110))
-						task.wait(0.25)
+				while isRunning and state.autoJoinForest and currentZone == "Lobby" do
+					local queueRemote = getQueueRemote()
+					local padPos = getForestPadTarget()
+					if not queueRemote or not padPos then
+						setForestStatus("Waiting for Lobby Pad_1...", Color3.fromRGB(245, 205, 110))
+						task.wait(1.0)
+						continue
 					end
-					if not isRunning or not state.autoJoinForest then
-						isJoiningForest = false
-						setForestStatus("Cancelled", THEME.TextSecondary)
-						return
-					end
-				end
-				local char = localPlayer.Character
-				local myHum = char and char:FindFirstChildOfClass("Humanoid")
-				local myRoot = char and char:FindFirstChild("HumanoidRootPart")
-				if not myHum or myHum.Health <= 0 or not myRoot then
-					isJoiningForest = false
-					setForestStatus("Character not ready", Color3.fromRGB(245, 130, 125))
-					return
-				end
-				if localPlayer:GetAttribute("InPartyRoom") ~= true then
-					suspendShiftLockForFarm()
-					local entered = walkToPad(char, myHum, myRoot, padPos)
-					setGameSprinting(false)
-					if myHum.Parent and myRoot.Parent then myHum:MoveTo(myRoot.Position) end
-					if not isRunning or not state.autoJoinForest then
-						isJoiningForest = false
-						restoreShiftLockAfterFarm()
-						setForestStatus("Cancelled", THEME.TextSecondary)
-						return
-					end
-					if not entered then
-						local ws = os.clock()
-						while isRunning and state.autoJoinForest and localPlayer:GetAttribute("InPartyRoom") ~= true and (os.clock() - ws) < 3.0 do
-							task.wait(0.1)
+
+					if not isInPartyRoom() and (state.autoSellMeat or state.autoBuyAmmo or state.autoBuyBandage) then
+						local waitShopStart = os.clock()
+						while isRunning and state.autoJoinForest and not isInPartyRoom() and (lobbyShop.isBusy or lobbyShop.hasPendingWork()) and (os.clock() - waitShopStart) < 35 do
+							setForestStatus("Shop first: Selling/Buying...", Color3.fromRGB(245, 205, 110))
+							task.wait(0.25)
+						end
+						if not isRunning or not state.autoJoinForest then
+							break
 						end
 					end
-					if localPlayer:GetAttribute("InPartyRoom") ~= true then
-						isJoiningForest = false
-						restoreShiftLockAfterFarm()
-						setForestStatus("Could not reach Pad_1, retrying...", Color3.fromRGB(245, 140, 125))
-						return
+
+					local char = localPlayer.Character
+					local myHum = char and char:FindFirstChildOfClass("Humanoid")
+					local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+					if not myHum or myHum.Health <= 0 or not myRoot then
+						setForestStatus("Waiting for character...", Color3.fromRGB(245, 190, 120))
+						task.wait(0.8)
+						continue
+					end
+
+					if not isInPartyRoom() then
+						suspendShiftLockForFarm()
+						local entered = walkToPad(char, myHum, myRoot, padPos)
+						stopAutoFarmMovement()
+						if not isRunning or not state.autoJoinForest then
+							restoreShiftLockAfterFarm()
+							break
+						end
+						if not entered then
+							local ws = os.clock()
+							while isRunning and state.autoJoinForest and not isInPartyRoom() and (os.clock() - ws) < 3.0 do
+								task.wait(0.1)
+							end
+						end
+						if not isInPartyRoom() then
+							restoreShiftLockAfterFarm()
+							setForestStatus("Could not reach Pad_1, retrying...", Color3.fromRGB(245, 140, 125))
+							task.wait(1.5)
+							continue
+						end
+					end
+
+					stopAutoFarmMovement()
+					if partyRoomState.phase == "sending" then
+						setForestStatus("Teleporting to Forest...", THEME.Emerald)
+						task.wait(1.5)
+						continue
+					end
+
+					-- รอห้องปาร์ตี้โหลดสถานะ Host/UI ให้เรียบร้อยก่อนยิง SetMode & Play
+					local sinceEnter = os.clock() - (partyRoomState.enteredAt or 0)
+					if sinceEnter < 0.9 then
+						task.wait(0.9 - sinceEnter)
+					end
+					if not isRunning or not state.autoJoinForest or not isInPartyRoom() then
+						continue
+					end
+
+					local chosenMode = resolveAllowedMode(state.selectedDifficulty)
+					if chosenMode ~= state.selectedDifficulty then
+						setForestStatus("LV low -> using " .. chosenMode .. "...", Color3.fromRGB(245, 205, 110))
+					else
+						setForestStatus("Setting mode: " .. chosenMode .. "...", Color3.fromRGB(147, 197, 253))
+					end
+
+					for attempt = 1, 3 do
+						if not isRunning or not state.autoJoinForest or not isInPartyRoom() or partyRoomState.phase == "sending" then
+							break
+						end
+						if partyRoomState.mode == chosenMode then
+							break
+						end
+						pcall(function() queueRemote:FireServer("SetMode", chosenMode) end)
+						local tWait = os.clock() + 0.55
+						while isRunning and state.autoJoinForest and isInPartyRoom() and partyRoomState.mode ~= chosenMode and os.clock() < tWait do
+							task.wait(0.08)
+						end
+					end
+
+					if not isRunning or not state.autoJoinForest or not isInPartyRoom() then
+						continue
+					end
+					if partyRoomState.phase == "sending" then
+						setForestStatus("Teleporting to Forest...", THEME.Emerald)
+						task.wait(1.5)
+						continue
+					end
+
+					setForestStatus("Starting " .. chosenMode .. "...", THEME.Emerald)
+					pcall(function() queueRemote:FireServer("Play") end)
+					local tPlay = os.clock()
+					while isRunning and state.autoJoinForest and isInPartyRoom() and partyRoomState.phase ~= "sending" and (os.clock() - tPlay) < 2.5 do
+						task.wait(0.15)
+					end
+					if isRunning and state.autoJoinForest and isInPartyRoom() and partyRoomState.phase ~= "sending" then
+						pcall(function() queueRemote:FireServer("Play") end)
+						setForestStatus("Retrying Play (" .. chosenMode .. ")...", THEME.Emerald)
+						task.wait(2.0)
+					else
+						setForestStatus("Entering Forest (" .. chosenMode .. ")...", THEME.Emerald)
+						task.wait(2.5)
 					end
 				end
-				local chosenMode = state.selectedDifficulty
-				setForestStatus("Setting mode: " .. chosenMode .. "...", Color3.fromRGB(147, 197, 253))
-				pcall(function() queueRemote:FireServer("SetMode", chosenMode) end)
-				local tSet = os.clock()
-				while isRunning and state.autoJoinForest and (os.clock() - tSet) < 0.7 do task.wait(0.1) end
-				if not isRunning or not state.autoJoinForest then
-					isJoiningForest = false
-					setForestStatus("Cancelled", THEME.TextSecondary)
-					return
-				end
-				setForestStatus("Starting " .. chosenMode .. "...", THEME.Emerald)
-				pcall(function() queueRemote:FireServer("Play") end)
-				local tPlay = os.clock()
-				while isRunning and state.autoJoinForest and (os.clock() - tPlay) < 2.5 do task.wait(0.15) end
-				if isRunning and state.autoJoinForest and localPlayer:GetAttribute("InPartyRoom") == true then
-					pcall(function() queueRemote:FireServer("Play") end)
-				end
+
 				isJoiningForest = false
-				setForestStatus("Entering Forest (" .. chosenMode .. ")!", THEME.Emerald)
+				if not state.autoJoinForest then
+					stopAutoFarmMovement()
+					restoreShiftLockAfterFarm()
+					setForestStatus("Stopped (" .. state.selectedDifficulty .. ")", THEME.TextSecondary)
+				end
 			end)
 		end
 
@@ -11801,11 +13307,7 @@ local function buildLeonHubUI()
 			if v then
 				runAutoJoinForest()
 			else
-				setGameSprinting(false)
-				local char = localPlayer.Character
-				local myHum = char and char:FindFirstChildOfClass("Humanoid")
-				local myRoot = char and char:FindFirstChild("HumanoidRootPart")
-				if myHum and myRoot then myHum:MoveTo(myRoot.Position) end
+				stopAutoFarmMovement()
 				restoreShiftLockAfterFarm()
 				setForestStatus("Stopped (" .. state.selectedDifficulty .. ")", THEME.TextSecondary)
 			end
@@ -13030,6 +14532,7 @@ lobbyShop.startLoop()
 survivalTools.startAll()
 worldSystem.startAll()
 sleepSystem.startLoop()
+forestNpcSystem.startLoop()
 
 -- ลูปสแตมิน่าไม่จำกัด (Infinite Stamina) + หลบเสือ/เสือสมิงพุ่งงับอัตโนมัติ (Auto Dodge)
 do
@@ -13074,115 +14577,153 @@ do
 	task.spawn(function()
 		local lastDodgeAt = 0
 		local dodgeSign = 1
+		local dodgedSerial = setmetatable({}, { __mode = "k" })
 
-		local function isPouncingOrLunging(model, root, myPos)
+		local function isLaunchingPounce(model, root, myPos)
 			local toMe = myPos - root.Position
 			local dist = toMe.Magnitude
-			if dist > 38 or dist < 0.5 then
-				return false
+			if dist > 60 or dist < 0.5 then
+				return false, nil
 			end
-			for _, attrName in ipairs({ "Anim", "Action", "State", "Attack", "MoveState" }) do
-				local val = model:GetAttribute(attrName)
-				if type(val) == "string" then
-					local lv = string.lower(val)
-					if string.find(lv, "pounce", 1, true)
-						or string.find(lv, "lunge", 1, true)
-						or string.find(lv, "leap", 1, true)
-						or string.find(lv, "bite", 1, true)
-					then
-						return true
+
+			local flatToMe = Vector3.new(toMe.X, 0, toMe.Z)
+			local anim = model:GetAttribute("Anim")
+			local serial = model:GetAttribute("AnimSerial")
+			local animStart = tonumber(model:GetAttribute("AnimStart"))
+			local animSpeed = tonumber(model:GetAttribute("AnimSpeed")) or 1
+			local animT = animStart and ((workspace:GetServerTimeNow() - animStart) * animSpeed) or nil
+
+			if type(anim) == "string" then
+				-- เสือธรรมดา (TigerFxClient):
+				-- Pounce_Fierce: ง้าง 0..1.29s -> กระโดดใส่ 1.29..1.75s (หลบจังหวะเริ่มพุ่ง 1.10..1.78s ไม่หลบก่อนตอนง้าง!)
+				if anim == "Pounce_Fierce" then
+					if serial ~= nil and dodgedSerial[model] == serial then return false, nil end
+					if animT and animT >= 1.10 and animT <= 1.78 then
+						return true, serial
+					end
+					return false, nil
+				-- Run_Pounce: วิ่งง้าง 0..0.50s -> กระโดดใส่ 0.50..0.96s (หลบจังหวะเริ่มพุ่ง 0.34..1.00s)
+				elseif anim == "Run_Pounce" then
+					if serial ~= nil and dodgedSerial[model] == serial then return false, nil end
+					if animT and animT >= 0.34 and animT <= 1.00 then
+						return true, serial
+					end
+					return false, nil
+				end
+
+				local la = string.lower(anim)
+				if string.find(la, "pounce", 1, true)
+					or string.find(la, "leap", 1, true)
+					or string.find(la, "lunge", 1, true)
+				then
+					if string.find(la, "miss", 1, true) then
+						return false, nil
+					end
+					if serial ~= nil and dodgedSerial[model] == serial then return false, nil end
+					-- เสือสมิง (SaminConfig.Pounce.Windup = 0.8s, Flight = 0.46s): รอให้พ้นช่วงง้างก่อนค่อยพุ่งหลบ
+					if not animT or animT >= 0.58 then
+						return true, serial
+					end
+					return false, nil
+				end
+			end
+
+			-- ตรวจจับจังหวะกระโดดลอยตัวพุ่งเข้ามาหาเราโดยตรง (รองรับทั้งเสือธรรมดาและเสือสมิงทุกเฟส)
+			local vel = root.AssemblyLinearVelocity
+			local flatVel = Vector3.new(vel.X, 0, vel.Z)
+			if flatToMe.Magnitude > 0.5 and flatVel.Magnitude >= 36 then
+				if flatVel.Unit:Dot(flatToMe.Unit) >= 0.72 then
+					local airborne = (vel.Y > 4.0) or (root.Position.Y > myPos.Y + 2.2) or (dist <= 30)
+					if airborne then
+						return true, serial
 					end
 				end
 			end
-			local vel = root.AssemblyLinearVelocity
-			local flatVel = Vector3.new(vel.X, 0, vel.Z)
-			local flatToMe = Vector3.new(toMe.X, 0, toMe.Z)
-			if flatVel.Magnitude >= 28 and flatToMe.Magnitude > 0.5 then
-				if flatVel.Unit:Dot(flatToMe.Unit) >= 0.65 then
-					return true
-				end
-			end
-			if dist <= 14 and flatToMe.Magnitude > 0.5 then
-				local look = root.CFrame.LookVector
-				local flatLook = Vector3.new(look.X, 0, look.Z)
-				if flatLook.Magnitude > 0.1 and flatLook.Unit:Dot(flatToMe.Unit) >= 0.72 then
-					return true
-				end
-			end
-			return false
+
+			return false, nil
 		end
 
 		local function findThreateningTigerOrSaming(myPos)
 			local function checkModel(m)
-				if not m or not m:IsA("Model") then return nil end
+				if not m or not m:IsA("Model") then return nil, nil, nil end
 				if not isTigerAnimalModel(m) and gunCombat.getSamingPhase(m) == 0 then
-					return nil
+					return nil, nil, nil
 				end
 				local h = m:FindFirstChildOfClass("Humanoid")
 				local r = h and h.Health > 0 and getModelRoot(m)
-				if r and isPouncingOrLunging(m, r, myPos) then
-					return m, r
+				if r then
+					local launching, serial = isLaunchingPounce(m, r, myPos)
+					if launching then
+						return m, r, serial
+					end
 				end
-				return nil
+				return nil, nil, nil
 			end
 			local beasts = workspace:FindFirstChild("Beasts")
 			if beasts then
 				for _, c in ipairs(beasts:GetChildren()) do
-					local m, r = checkModel(c)
-					if m then return m, r end
+					local m, r, s = checkModel(c)
+					if m then return m, r, s end
 				end
 			end
 			local ghosts = workspace:FindFirstChild("Ghosts")
 			if ghosts then
 				for _, c in ipairs(ghosts:GetChildren()) do
-					local m, r = checkModel(c)
-					if m then return m, r end
+					local m, r, s = checkModel(c)
+					if m then return m, r, s end
 				end
 			end
 			for _, c in ipairs(workspace:GetChildren()) do
 				if c:IsA("Model") then
-					local m, r = checkModel(c)
-					if m then return m, r end
+					local m, r, s = checkModel(c)
+					if m then return m, r, s end
 				end
 			end
-			return nil, nil
+			return nil, nil, nil
 		end
 
 		while isRunning do
 			if currentZone == "Pran" and state.autoDodgeTiger and mobileActions and type(mobileActions.Fire) == "function" then
 				local now = os.clock()
-				if (now - lastDodgeAt) >= 1.35 then
+				if (now - lastDodgeAt) >= 0.75 then
 					local ch = localPlayer.Character
 					local myHum = ch and ch:FindFirstChildOfClass("Humanoid")
 					local myRoot = ch and ch:FindFirstChild("HumanoidRootPart")
 					if myHum and myHum.Health > 0 and myRoot and not isCharacterPossessed() and not isCharacterRagdolled(ch, myHum) then
-						local threat, tRoot = findThreateningTigerOrSaming(myRoot.Position)
+						local threat, tRoot, serial = findThreateningTigerOrSaming(myRoot.Position)
 						if threat and tRoot then
 							lastDodgeAt = now
+							if serial ~= nil then
+								dodgedSerial[threat] = serial
+							end
 							dodgeSign = -dodgeSign
 							local toThreat = Vector3.new(tRoot.Position.X - myRoot.Position.X, 0, tRoot.Position.Z - myRoot.Position.Z)
 							local dodgeDir
 							if toThreat.Magnitude > 0.5 then
 								local fwd = toThreat.Unit
 								local side = Vector3.new(-fwd.Z, 0, fwd.X)
-								dodgeDir = (side * (0.85 * dodgeSign) - fwd * 0.45).Unit
+								-- พุ่งเฉียงออกด้านข้างตั้งฉากกับแนวกระโดดของเสือ (หลุดเส้นทางกระโดดทันที)
+								dodgeDir = (side * (0.95 * dodgeSign) - fwd * 0.30).Unit
 							else
 								dodgeDir = myRoot.CFrame.RightVector * dodgeSign
 							end
+							-- แย่งการคุมทิศจาก _ChaseMove ชั่วคราว เพื่อให้ระบบ Dash พุ่งออกข้างจริง ไม่พุ่งสวนเข้าปากเสือ
+							setChaseDriveTarget(myRoot.Position + dodgeDir * 28, 0.32)
 							myRoot.CFrame = CFrame.lookAt(myRoot.Position, myRoot.Position + dodgeDir)
 							myHum:Move(dodgeDir, false)
 							pcall(mobileActions.Fire, "Dash", "Begin")
 							if setPranStatus then
-								setPranStatus("Auto Dodge: " .. threat.Name .. "!", Color3.fromRGB(96, 165, 250))
+								setPranStatus("Auto Dodge Pounce: " .. threat.Name .. "!", Color3.fromRGB(96, 165, 250))
 							end
-							task.wait(0.22)
+							task.wait(0.28)
+							setChaseDriveTarget(nil)
 							if myHum.Parent then
 								myHum:Move(Vector3.zero, false)
 							end
 						end
 					end
 				end
-				task.wait(0.06)
+				task.wait(0.03)
 			else
 				task.wait(0.3)
 			end
