@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "v1.6"
+local SCRIPT_VERSION = "v1.7"
 local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
 local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
 local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
@@ -698,6 +698,13 @@ do
 		if type(data.autoDigChests) == "boolean" then state.autoDigChests = data.autoDigChests end
 		if type(data.autoChopWood) == "boolean" then state.autoChopWood = data.autoChopWood end
 		if type(data.autoMineOre) == "boolean" then state.autoMineOre = data.autoMineOre end
+		-- Gathering เปิดได้ทีละ 1 โหมดเท่านั้น (Auto Dig / Auto Chop / Auto Mine)
+		if state.autoDigChests then
+			state.autoChopWood = false
+			state.autoMineOre = false
+		elseif state.autoChopWood then
+			state.autoMineOre = false
+		end
 		if type(data.autoRollPerk) == "boolean" then state.autoRollPerk = data.autoRollPerk end
 		if type(data.autoNightMonsters) == "boolean" then state.autoNightMonsters = data.autoNightMonsters end
 		if type(data.selectedDifficulty) == "string" and VALID_DIFFS[data.selectedDifficulty] then
@@ -939,6 +946,9 @@ local setPassObstaclesBtnVisual -- ผูกหลังสร้างปุ่
 
 local function syncPassObstacles()
 	local wantDisabled = shouldPassObstacles()
+	if setPassObstaclesBtnVisual then
+		pcall(setPassObstaclesBtnVisual, wantDisabled)
+	end
 	if wantDisabled == obstaclesCurrentlyDisabled then
 		return
 	end
@@ -11589,12 +11599,30 @@ local function buildLeonHubUI()
 			if not enabled then bossFarmEngaged = false end
 		elseif modeName == "Dig" then
 			state.autoDigChests = enabled
-			if not enabled then farmBusy.dig = false end
+			if enabled then
+				state.autoChopWood = false
+				state.autoMineOre = false
+				farmBusy.chop = false
+			else
+				farmBusy.dig = false
+			end
 		elseif modeName == "Chop" then
 			state.autoChopWood = enabled
-			if not enabled then farmBusy.chop = false end
+			if enabled then
+				state.autoDigChests = false
+				state.autoMineOre = false
+				farmBusy.dig = false
+			else
+				farmBusy.chop = false
+			end
 		elseif modeName == "Mine" then
 			state.autoMineOre = enabled
+			if enabled then
+				state.autoDigChests = false
+				state.autoChopWood = false
+				farmBusy.dig = false
+				farmBusy.chop = false
+			end
 		end
 
 		if farmSwitches.Animals then farmSwitches.Animals.setValue(state.autoFarmAnimals) end
@@ -12411,7 +12439,7 @@ local function buildLeonHubUI()
 			configManager.save()
 		end, true)
 
-		local passSwitch = createSwitchRow(survCard, "lbl_pass", "Walk through trees & boulders safely", state.passObstaclesManual, 4, function(v)
+		local passSwitch = createSwitchRow(survCard, "lbl_pass", "Walk through trees & boulders safely", shouldPassObstacles(), 4, function(v)
 			state.passObstaclesManual = v
 			syncPassObstacles()
 			configManager.save()
@@ -12427,7 +12455,7 @@ local function buildLeonHubUI()
 			healSwitch.setValue(state.autoHeal)
 			possessSwitch.setValue(state.autoPossession)
 			antiKBSwitch.setValue(state.antiKnockback)
-			passSwitch.setValue(state.passObstaclesManual)
+			passSwitch.setValue(shouldPassObstacles())
 			infStaminaSwitch.setValue(state.infiniteStamina)
 		end)
 	end
@@ -13013,7 +13041,7 @@ local function buildLeonHubUI()
 		-- Right 2: Monsters & Bosses Auto Farm (แยกช่อง + เลือก Melee / Gun / Auto)
 		local monsterFarmCard = createSectionCard(combatRight, "card_monsterfarm", "Pass Auto-ON", 2, true)
 
-		farmSwitches.Monsters = createSwitchRow(monsterFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 1, function(v)
+		farmSwitches.Monsters = createSwitchRow(monsterFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 2, function(v)
 			setActiveFarmMode("Monsters", v)
 		end, true)
 
@@ -13043,6 +13071,12 @@ local function buildLeonHubUI()
 				state.autoDigChests = (saved and saved.Dig) == true
 				state.autoChopWood = (saved and saved.Chop) == true
 				state.autoMineOre = (saved and saved.Mine) == true
+				if state.autoDigChests then
+					state.autoChopWood = false
+					state.autoMineOre = false
+				elseif state.autoChopWood then
+					state.autoMineOre = false
+				end
 				if not state.autoFarmBosses then bossFarmEngaged = false end
 				if not state.autoFarmMonsters then farmBusy.monster = false end
 				if not state.autoFarmAnimals then farmBusy.animal = false end
@@ -13064,7 +13098,7 @@ local function buildLeonHubUI()
 				end
 			end
 
-			local nightMonstersSwitch = createSwitchRow(monsterFarmCard, "lbl_night_monsters", DEFAULT_NIGHT_SUB, state.autoNightMonsters, 2, function(v)
+			local nightMonstersSwitch = createSwitchRow(monsterFarmCard, "lbl_night_monsters", DEFAULT_NIGHT_SUB, state.autoNightMonsters, 1, function(v)
 				state.autoNightMonsters = v
 				nightOverrideActive = false
 				savedPreNightFarm = nil
