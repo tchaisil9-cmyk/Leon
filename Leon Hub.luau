@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "v1.7"
+local SCRIPT_VERSION = "v1.8"
 local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
 local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
 local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
@@ -366,7 +366,7 @@ local farmBusy = { monster = false, animal = false, dig = false, chop = false }
 local autoEatEngaged = false
 local sleepSystem = { isBusy = false }
 local forestNpcSystem = { isBusy = false }
-local soloGuard = { paused = false, triggered = false, statusText = "Standby" }
+local soloGuard = { enabled = true, paused = false, triggered = false, statusText = "Standby" }
 local instanceToken = {}
 local state = {
 	activeTab = "Home",
@@ -390,6 +390,7 @@ local state = {
 	infiniteStamina = false,
 	autoDodgeTiger = false,
 	autoRejoin = false,
+	soloGuardEnabled = true,
 	autoCook = false,
 	autoCookLoop = true,
 	autoCookCount = 3,
@@ -527,6 +528,7 @@ do
 			infiniteStamina = state.infiniteStamina == true,
 			autoDodgeTiger = state.autoDodgeTiger == true,
 			autoRejoin = state.autoRejoin == true,
+			soloGuardEnabled = state.soloGuardEnabled ~= false,
 			autoCook = state.autoCook == true,
 			autoCookLoop = state.autoCookLoop == true,
 			autoCookCount = math.clamp(math.floor(tonumber(state.autoCookCount) or 3), 1, 99),
@@ -555,7 +557,7 @@ do
 			autoSellMeat = state.autoSellMeat == true,
 			autoBuyAmmo = state.autoBuyAmmo == true,
 			buyAmmoType = (state.buyAmmoType == "Rifle Ammo" or state.buyAmmoType == "Shotgun Shells" or state.buyAmmoType == "Pistol Ammo") and state.buyAmmoType or "Rifle Ammo",
-			buyAmmoTarget = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 100, 3000),
+			buyAmmoTarget = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 1, 999999),
 			autoBuyBandage = state.autoBuyBandage == true,
 			buyBandageTarget = math.clamp(math.floor(tonumber(state.buyBandageTarget) or 10), 1, 10),
 			autoMerchantBuy = state.autoMerchantBuy == true,
@@ -637,7 +639,7 @@ do
 			state.buyAmmoType = data.buyAmmoType
 		end
 		if tonumber(data.buyAmmoTarget) then
-			state.buyAmmoTarget = math.clamp(math.floor(tonumber(data.buyAmmoTarget)), 100, 3000)
+			state.buyAmmoTarget = math.clamp(math.floor(tonumber(data.buyAmmoTarget)), 1, 999999)
 		end
 		if type(data.autoBuyBandage) == "boolean" then state.autoBuyBandage = data.autoBuyBandage end
 		if tonumber(data.buyBandageTarget) then
@@ -650,6 +652,7 @@ do
 		if type(data.infiniteStamina) == "boolean" then state.infiniteStamina = data.infiniteStamina end
 		if type(data.autoDodgeTiger) == "boolean" then state.autoDodgeTiger = data.autoDodgeTiger end
 		if type(data.autoRejoin) == "boolean" then state.autoRejoin = data.autoRejoin end
+		if type(data.soloGuardEnabled) == "boolean" then state.soloGuardEnabled = data.soloGuardEnabled end
 		if type(data.autoCook) == "boolean" then state.autoCook = data.autoCook end
 		if type(data.autoCookLoop) == "boolean" then state.autoCookLoop = data.autoCookLoop end
 		if tonumber(data.autoCookCount) then
@@ -797,6 +800,7 @@ do
 		state.infiniteStamina = false
 		state.autoDodgeTiger = false
 		state.autoRejoin = false
+		state.soloGuardEnabled = true
 		state.autoCook = false
 		state.autoCookLoop = true
 		state.autoCookCount = 3
@@ -5548,7 +5552,7 @@ do
 		local needBuyBandage = state.autoBuyBandage and (curBandage < targetBandage) and (coins >= BANDAGE_INFO.price)
 		local ammoInfo = AMMO_CATALOG[state.buyAmmoType] or AMMO_CATALOG["Rifle Ammo"]
 		local curAmmo = lobbyShop.getAmmoCount(state.buyAmmoType)
-		local targetAmmo = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 100, 3000)
+		local targetAmmo = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 1, 999999)
 		local needBuyAmmo = state.autoBuyAmmo and (curAmmo < targetAmmo) and (coins >= ammoInfo.price)
 		return needSell or needBuyBandage or needBuyAmmo
 	end
@@ -5564,6 +5568,176 @@ do
 		end
 	end
 
+	function lobbyShop.walkPathTo(destPos, stopDist, maxSec, continueCheckFn, onProgressFn)
+		local char = localPlayer.Character
+		local myHum = char and char:FindFirstChildOfClass("Humanoid")
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+		if not myHum or myHum.Health <= 0 or not myRoot or not destPos then
+			return false
+		end
+		if (destPos - myRoot.Position).Magnitude <= stopDist then
+			return true
+		end
+
+		local pfs = game:GetService("PathfindingService")
+		local startT = os.clock()
+		local sidestepSign = 1
+		local repathCount = 0
+
+		local function finishWalk(reached)
+			stopAutoFarmMovement()
+			return reached
+		end
+
+		local function updateLobbySprint(distToDest)
+			if localPlayer:GetAttribute("SprintExhausted") == true or distToDest <= (stopDist + 2) then
+				setGameSprinting(false)
+			else
+				setGameSprinting(true)
+			end
+		end
+
+		local function computeLobbyPath(fromPos, toPos)
+			for _, radius in ipairs({ 3.2, 2.2 }) do
+				local path = pfs:CreatePath({
+					AgentRadius = radius,
+					AgentHeight = 5,
+					AgentCanJump = true,
+					WaypointSpacing = 5,
+				})
+				local ok = pcall(function()
+					path:ComputeAsync(fromPos, toPos)
+				end)
+				if ok and path.Status == Enum.PathStatus.Success then
+					local wps = path:GetWaypoints()
+					if #wps >= 2 then
+						return wps
+					end
+				end
+			end
+			return nil
+		end
+
+		local function unstuckSidestep(targetPos)
+			if not myHum.Parent or not myRoot.Parent then return end
+			local cur = myRoot.Position
+			local dir = Vector3.new(targetPos.X - cur.X, 0, targetPos.Z - cur.Z)
+			if dir.Magnitude < 0.1 then
+				dir = myRoot.CFrame.LookVector
+				dir = Vector3.new(dir.X, 0, dir.Z)
+			end
+			if dir.Magnitude < 0.1 then
+				dir = Vector3.new(1, 0, 0)
+			else
+				dir = dir.Unit
+			end
+			local perp = Vector3.new(-dir.Z, 0, dir.X) * sidestepSign
+			sidestepSign = -sidestepSign
+			local escapePos = cur + (perp * 7.5) - (dir * 3.5)
+			triggerSafeJump(char, myHum)
+			setChaseDriveTarget(escapePos, 0.5)
+			local tEsc = os.clock()
+			while isRunning and (not continueCheckFn or continueCheckFn()) and myHum.Parent and myRoot.Parent and (os.clock() - tEsc) < 0.45 do
+				setChaseDriveTarget(escapePos, 0.35)
+				task.wait(0.06)
+			end
+		end
+
+		while isRunning and (not continueCheckFn or continueCheckFn()) and myHum.Parent and myRoot.Parent and (os.clock() - startT) < maxSec do
+			local distNow = (destPos - myRoot.Position).Magnitude
+			if distNow <= stopDist then
+				return finishWalk(true)
+			end
+			updateLobbySprint(distNow)
+			if onProgressFn then
+				onProgressFn(distNow)
+			end
+
+			local waypoints = computeLobbyPath(myRoot.Position, destPos)
+			if waypoints then
+				local needRepath = false
+				for i = 2, #waypoints do
+					local wp = waypoints[i]
+					if not isRunning or (continueCheckFn and not continueCheckFn()) then
+						return finishWalk(false)
+					end
+					if not myHum.Parent or myHum.Health <= 0 or not myRoot.Parent then
+						return finishWalk(false)
+					end
+					if wp.Action == Enum.PathWaypointAction.Jump then
+						triggerSafeJump(char, myHum)
+					end
+					local wpStart = os.clock()
+					local lastCheckT = wpStart
+					local lastCheckPos = myRoot.Position
+					setChaseDriveTarget(wp.Position, 0.35)
+
+					while isRunning and (not continueCheckFn or continueCheckFn()) and myHum.Parent and myRoot.Parent do
+						local dDest = (destPos - myRoot.Position).Magnitude
+						if dDest <= stopDist then
+							return finishWalk(true)
+						end
+						updateLobbySprint(dDest)
+						if onProgressFn then
+							onProgressFn(dDest)
+						end
+						local wpFlat = Vector3.new(wp.Position.X - myRoot.Position.X, 0, wp.Position.Z - myRoot.Position.Z).Magnitude
+						if wpFlat <= 3.5 then
+							break
+						end
+						local now = os.clock()
+						if (now - startT) >= maxSec then
+							break
+						end
+						if (now - lastCheckT) >= 0.5 then
+							local moved = Vector3.new(myRoot.Position.X - lastCheckPos.X, 0, myRoot.Position.Z - lastCheckPos.Z).Magnitude
+							lastCheckT = now
+							lastCheckPos = myRoot.Position
+							if moved < 1.0 then
+								repathCount += 1
+								unstuckSidestep(wp.Position)
+								needRepath = true
+								break
+							end
+						end
+						if (now - wpStart) > 4.0 then
+							needRepath = true
+							break
+						end
+						setChaseDriveTarget(wp.Position, 0.35)
+						task.wait(0.06)
+					end
+					if needRepath or (os.clock() - startT) >= maxSec then
+						break
+					end
+				end
+			else
+				-- Fallback เมื่อ Pathfinding หาเส้นทางไม่ได้: วิ่งสั้นๆ + หลบสิ่งกีดขวางแล้วลองคำนวณเส้นทางใหม่
+				local lastPos = myRoot.Position
+				local tStep = os.clock()
+				setChaseDriveTarget(destPos, 0.35)
+				while isRunning and (not continueCheckFn or continueCheckFn()) and myHum.Parent and myRoot.Parent and (os.clock() - tStep) < 0.8 do
+					local dDest = (destPos - myRoot.Position).Magnitude
+					if dDest <= stopDist then
+						return finishWalk(true)
+					end
+					updateLobbySprint(dDest)
+					setChaseDriveTarget(destPos, 0.35)
+					if onProgressFn then
+						onProgressFn(dDest)
+					end
+					task.wait(0.08)
+				end
+				if myRoot.Parent and Vector3.new(myRoot.Position.X - lastPos.X, 0, myRoot.Position.Z - lastPos.Z).Magnitude < 1.0 then
+					unstuckSidestep(destPos)
+				end
+			end
+		end
+
+		local okDist = myRoot.Parent ~= nil and (destPos - myRoot.Position).Magnitude <= (stopDist + 2)
+		return finishWalk(okDist)
+	end
+
 	local function walkToShopNpc(npcPos)
 		local char = localPlayer.Character
 		local myHum = char and char:FindFirstChildOfClass("Humanoid")
@@ -5575,23 +5749,18 @@ do
 		if (npcPos - myRoot.Position).Magnitude <= maxAllowed then
 			return true
 		end
-		setStatus(string.format("Walking to Shop (%dm)...", math.floor((npcPos - myRoot.Position).Magnitude)), Color3.fromRGB(245, 205, 110))
-		local t0 = os.clock()
-		myHum:MoveTo(npcPos)
-		while isRunning and (state.autoSellMeat or state.autoBuyAmmo or state.autoBuyBandage) and myHum.Parent and myRoot.Parent do
-			if (npcPos - myRoot.Position).Magnitude <= maxAllowed then
-				break
+		local reached = lobbyShop.walkPathTo(
+			npcPos,
+			maxAllowed,
+			25,
+			function()
+				return state.autoSellMeat or state.autoBuyAmmo or state.autoBuyBandage
+			end,
+			function(dist)
+				setStatus(string.format("Walking to Shop (%dm)...", math.floor(dist)), Color3.fromRGB(245, 205, 110))
 			end
-			if os.clock() - t0 > 18 then
-				break
-			end
-			myHum:MoveTo(npcPos)
-			task.wait(0.2)
-		end
-		if myHum.Parent and myRoot.Parent then
-			myHum:MoveTo(myRoot.Position)
-		end
-		return (npcPos - myRoot.Position).Magnitude <= shopMaxDist
+		)
+		return reached or (myRoot.Parent ~= nil and (npcPos - myRoot.Position).Magnitude <= shopMaxDist)
 	end
 
 	function lobbyShop.startLoop()
@@ -5669,7 +5838,7 @@ do
 				if isRunning and state.autoBuyAmmo then
 					local info = AMMO_CATALOG[state.buyAmmoType] or AMMO_CATALOG["Rifle Ammo"]
 					local cur = lobbyShop.getAmmoCount(state.buyAmmoType)
-					local tgt = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 100, 3000)
+					local tgt = math.clamp(math.floor(tonumber(state.buyAmmoTarget) or 500), 1, 999999)
 					local coins = lobbyShop.getCoins()
 					if cur < tgt and coins >= info.price then
 						local deficit = tgt - cur
@@ -9774,20 +9943,49 @@ end
 -- ระบบกันคนเข้าห้องป่า (Solo Guard — ทำงานเบื้องหลังอัตโนมัติเฉพาะโซนป่า)
 -- ==========================================
 do
+	soloGuard.enabled = true
 	soloGuard.paused = false
 	soloGuard.triggered = false
 	soloGuard.statusText = (currentZone == "Pran") and "Armed (Forest • 1/1 Solo)" or "Standby (Lobby • Safe)"
 	soloGuard.onDisableAutoJoinUI = nil
 	soloGuard.onDisableAutoRejoinUI = nil
 	soloGuard.onStatusUpdated = nil
+	soloGuard.onSyncToggleUI = nil
 
-	local function setSoloStatus(msg)
+	local function setSoloStatus(msg, mode)
 		soloGuard.statusText = msg
 		if type(soloGuard.onStatusUpdated) == "function" then
-			pcall(soloGuard.onStatusUpdated, msg)
+			pcall(soloGuard.onStatusUpdated, msg, mode or "alert")
 		end
-		if setPranStatus then
+		if (mode == nil or mode == "alert") and setPranStatus then
 			setPranStatus("Solo Guard: " .. tostring(msg), Color3.fromRGB(248, 113, 113))
+		end
+	end
+
+	function soloGuard.setEnabled(enabled, skipSave)
+		soloGuard.enabled = (enabled == true)
+		state.soloGuardEnabled = soloGuard.enabled
+		if type(soloGuard.onSyncToggleUI) == "function" then
+			pcall(soloGuard.onSyncToggleUI, soloGuard.enabled)
+		end
+		if not skipSave then
+			pcall(configManager.save)
+		end
+		if soloGuard.triggered then
+			return
+		end
+		if not soloGuard.enabled then
+			setSoloStatus("Disabled (OFF)", "off")
+			return
+		end
+		if currentZone == "Pran" then
+			setSoloStatus("Armed (Forest • 1/1 Solo)", "armed")
+			local list = Players:GetPlayers()
+			if #list > 1 then
+				soloGuard.trigger("ReEnabled:Players=" .. tostring(#list), false)
+			end
+		else
+			setSoloStatus("Standby (Lobby • Safe)", "standby")
 		end
 	end
 
@@ -9807,7 +10005,7 @@ do
 		if soloGuard.triggered then
 			return false
 		end
-		if not isManualTest and currentZone ~= "Pran" then
+		if not isManualTest and (not soloGuard.enabled or currentZone ~= "Pran") then
 			return false
 		end
 
@@ -9899,14 +10097,41 @@ do
 
 	function soloGuard.start()
 		if currentZone ~= "Pran" then
-			soloGuard.statusText = "Standby (Lobby • Safe)"
+			soloGuard.enabled = (state.soloGuardEnabled ~= false)
+			if type(soloGuard.onSyncToggleUI) == "function" then
+				pcall(soloGuard.onSyncToggleUI, soloGuard.enabled)
+			end
+			if soloGuard.enabled then
+				setSoloStatus("Standby (Lobby • Safe)", "standby")
+			else
+				setSoloStatus("Disabled (OFF)", "off")
+			end
 			return
 		end
 
-		soloGuard.statusText = "Armed (Forest • Solo Guard)"
+		-- เข้าป่าคนเดียว (1/1 Solo) -> เปิด Solo Guard อัตโนมัติเสมอ
+		-- เข้าป่าหลายคน (> 1 คน) -> ใช้ค่าที่ผู้ใช้เซฟไว้ใน config (ไม่บังคับเปิด)
+		local initPlayers = Players:GetPlayers()
+		if #initPlayers <= 1 then
+			soloGuard.enabled = true
+			if type(soloGuard.onSyncToggleUI) == "function" then
+				pcall(soloGuard.onSyncToggleUI, true)
+			end
+			setSoloStatus("Armed (Forest • 1/1 Solo)", "armed")
+		else
+			soloGuard.enabled = (state.soloGuardEnabled ~= false)
+			if type(soloGuard.onSyncToggleUI) == "function" then
+				pcall(soloGuard.onSyncToggleUI, soloGuard.enabled)
+			end
+			if soloGuard.enabled then
+				setSoloStatus("Armed (Forest • Solo Guard)", "armed")
+			else
+				setSoloStatus("Disabled (OFF • Party)", "off")
+			end
+		end
 
 		local function checkOtherPlayers(triggerSource)
-			if not isRunning or currentZone ~= "Pran" or soloGuard.triggered then
+			if not isRunning or not soloGuard.enabled or currentZone ~= "Pran" or soloGuard.triggered then
 				return
 			end
 			local list = Players:GetPlayers()
@@ -9920,7 +10145,7 @@ do
 
 		-- ดักจับทันทีเมื่อมีผู้เล่นอื่นเข้าห้องป่า
 		table.insert(connections, Players.PlayerAdded:Connect(function(plr)
-			if not isRunning or currentZone ~= "Pran" or soloGuard.triggered then
+			if not isRunning or not soloGuard.enabled or currentZone ~= "Pran" or soloGuard.triggered then
 				return
 			end
 			if plr ~= localPlayer then
@@ -10414,6 +10639,7 @@ local function buildLeonHubUI()
 			lbl_exit_ammo = "ออกเมื่อกระสุนหมด",
 
 			lbl_autorejoin = "เข้าล็อบบี้อัตโนมัติเมื่อหลุด (Auto Rejoin)",
+		lbl_sologuard = "กันคนเข้าห้องป่า (Solo Guard)",
 			lbl_antiafk = "Anti-AFK พื้นหลัง: ทำงานอัตโนมัติตลอดเวลา",
 			btn_save = "บันทึกตอนนี้",
 			btn_reset = "รีเซ็ตค่าเริ่มต้น",
@@ -10527,6 +10753,7 @@ local function buildLeonHubUI()
 			lbl_exit_ammo = "Exit when Out of Ammo",
 
 			lbl_autorejoin = "Auto Rejoin (Lobby -> Forest)",
+		lbl_sologuard = "Solo Guard (Forest Anti-Player)",
 			lbl_antiafk = "Background Anti-AFK: Active & Protected",
 			btn_save = "Save Now",
 			btn_reset = "Reset Default",
@@ -10578,6 +10805,7 @@ local function buildLeonHubUI()
 		lbl_exit_second = "โหวตกลับล็อบบี้ทันทีเมื่อ Second Life ทำงาน",
 		lbl_exit_ammo = "โหวตกลับล็อบบี้เมื่อกระสุนที่เลือกหมด (0 นัด)",
 		lbl_autorejoin = "เข้าล็อบบี้อัตโนมัติเมื่อหลุดหรือโดนเตะ",
+		lbl_sologuard = "ออกห้องอัตโนมัติเมื่อมีคนอื่นเข้าป่า (เปิดอัตโนมัติเมื่อเข้าป่าคนเดียว)",
 		lbl_auto_merchant = "เช้าแล้วพ่อค้าเกิดจะเดินไปซื้อจนครบจำนวนที่ตั้ง (ถ้าครบแล้วไม่ไป)",
 		lbl_notify_merchant = "เด้งแจ้งเตือนทันทีเมื่อพ่อค้าพเนจรเกิดในป่า",
 		lbl_auto_monk = "เช้าแล้วพระเกิด+มีอาคมจะเดินไปเรียน Z/X ให้เลย (เรียนครบแล้วไม่ไป)",
@@ -14107,40 +14335,32 @@ local function buildLeonHubUI()
 		end
 
 		local function walkToPad(char, myHum, myRoot, destPos)
-			local path = PathfindingService:CreatePath({ AgentRadius = 2.5, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 6 })
-			local okPath = pcall(function() path:ComputeAsync(myRoot.Position, destPos) end)
-			local ctx = {}
-			if okPath and path.Status == Enum.PathStatus.Success then
-				local waypoints = path:GetWaypoints()
-				for i, wp in ipairs(waypoints) do
-					if not isRunning or not state.autoJoinForest then return false end
-					if isInPartyRoom() then return true end
-					if not myHum.Parent or myHum.Health <= 0 or not myRoot.Parent then return false end
-					if wp.Action == Enum.PathWaypointAction.Jump then triggerSafeJump(char, myHum) end
-					local wpStart = os.clock()
-					myHum:MoveTo(wp.Position)
-					while isRunning and state.autoJoinForest and myHum.Parent and myRoot.Parent do
-						if isInPartyRoom() then return true end
-						local distToPad = (destPos - myRoot.Position).Magnitude
-						setForestStatus(string.format("Walking to Forest (%dm)...", math.floor(distToPad)), Color3.fromRGB(245, 205, 110))
-						local wpFlatDist = Vector3.new(wp.Position.X - myRoot.Position.X, 0, wp.Position.Z - myRoot.Position.Z).Magnitude
-						if wpFlatDist <= 4.5 or (i == #waypoints and distToPad <= 8) then break end
-						if os.clock() - wpStart > 5 then break end
-						stepChaseMovement(ctx, char, myHum, myRoot, wp.Position, nil, 3.5)
-						task.wait(0.06)
-					end
+			lobbyShop.walkPathTo(
+				destPos,
+				5.5,
+				35,
+				function()
+					return state.autoJoinForest and not isInPartyRoom()
+				end,
+				function(dist)
+					setForestStatus(string.format("Walking to Forest (%dm)...", math.floor(dist)), Color3.fromRGB(245, 205, 110))
 				end
+			)
+			if isInPartyRoom() then
+				return true
 			end
+			-- ก้าวเข้ากลาง Pad_1 ช่วงสุดท้าย
 			local fallbackStart = os.clock()
 			while isRunning and state.autoJoinForest and myHum.Parent and myRoot.Parent do
-				if isInPartyRoom() then return true end
+				if isInPartyRoom() then break end
 				local distToPad = (destPos - myRoot.Position).Magnitude
 				setForestStatus(string.format("Entering Forest Pad (%dm)...", math.floor(distToPad)), Color3.fromRGB(245, 205, 110))
-				stepChaseMovement(ctx, char, myHum, myRoot, destPos, nil, 3.0)
-				if distToPad <= 6 and (os.clock() - fallbackStart) > 3 then break end
-				if os.clock() - fallbackStart > 25 then break end
-				task.wait(0.06)
+				setChaseDriveTarget(destPos, 0.35)
+				if distToPad <= 4 and (os.clock() - fallbackStart) > 2.5 then break end
+				if os.clock() - fallbackStart > 6 then break end
+				task.wait(0.1)
 			end
+			stopAutoFarmMovement()
 			return isInPartyRoom()
 		end
 
@@ -14434,7 +14654,7 @@ local function buildLeonHubUI()
 
 				local mBtn = Instance.new("TextButton")
 				mBtn.Size = UDim2.fromOffset(24, 22)
-				mBtn.Position = UDim2.new(1, -104, 0.5, -11)
+				mBtn.Position = UDim2.new(1, -114, 0.5, -11)
 				mBtn.BackgroundColor3 = THEME.InputBg
 				mBtn.BorderSizePixel = 0
 				mBtn.Text = "-"
@@ -14445,16 +14665,23 @@ local function buildLeonHubUI()
 				mBtn.Parent = row
 				addCorner(mBtn, 5)
 
-				local vLbl = Instance.new("TextLabel")
-				vLbl.Size = UDim2.fromOffset(48, 22)
-				vLbl.Position = UDim2.new(1, -78, 0.5, -11)
-				vLbl.BackgroundTransparency = 1
+				local vLbl = Instance.new("TextBox")
+				vLbl.Size = UDim2.fromOffset(58, 22)
+				vLbl.Position = UDim2.new(1, -88, 0.5, -11)
+				vLbl.BackgroundColor3 = THEME.InputBg
+				vLbl.BackgroundTransparency = 0.2
+				vLbl.BorderSizePixel = 0
+				vLbl.ClearTextOnFocus = false
 				vLbl.Text = tostring(initVal)
 				vLbl.TextColor3 = THEME.AccentBright
+				vLbl.PlaceholderColor3 = THEME.TextMuted
 				vLbl.TextSize = 11
+				vLbl.TextXAlignment = Enum.TextXAlignment.Center
 				vLbl.ZIndex = 10
 				applyFont(vLbl, "Bold")
 				vLbl.Parent = row
+				addCorner(vLbl, 5)
+				addStroke(vLbl, THEME.BorderSoft, 1, 0)
 				registerAccent(vLbl, "TextColor3", "accentBright")
 
 				local pBtn = Instance.new("TextButton")
@@ -14514,8 +14741,12 @@ local function buildLeonHubUI()
 						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
 					end
 				end
-				ammoValLbl.Text = tostring(state.buyAmmoTarget)
-				bandValLbl.Text = tostring(state.buyBandageTarget)
+				if not ammoValLbl:IsFocused() then
+					ammoValLbl.Text = tostring(state.buyAmmoTarget)
+				end
+				if not bandValLbl:IsFocused() then
+					bandValLbl.Text = tostring(state.buyBandageTarget)
+				end
 				if not lobbyShop.isBusy then
 					lobbyShop.setStatusUI(lobbyShop.getSummaryText(), Color3.fromRGB(147, 197, 253))
 				end
@@ -14548,8 +14779,17 @@ local function buildLeonHubUI()
 				refreshShopUI(); configManager.save()
 			end))
 			table.insert(connections, ammoPlus.Activated:Connect(function()
-				state.buyAmmoTarget = math.min(3000, (tonumber(state.buyAmmoTarget) or 500) + 100)
+				state.buyAmmoTarget = math.min(999999, (tonumber(state.buyAmmoTarget) or 500) + 100)
 				refreshShopUI(); configManager.save()
+			end))
+			table.insert(connections, ammoValLbl.FocusLost:Connect(function()
+				local raw = tostring(ammoValLbl.Text or ""):gsub("%D", "")
+				local parsed = tonumber(raw)
+				if parsed then
+					state.buyAmmoTarget = math.clamp(math.floor(parsed), 1, 999999)
+					configManager.save()
+				end
+				refreshShopUI()
 			end))
 			table.insert(connections, bandMinus.Activated:Connect(function()
 				state.buyBandageTarget = math.max(1, (tonumber(state.buyBandageTarget) or 10) - 1)
@@ -14558,6 +14798,15 @@ local function buildLeonHubUI()
 			table.insert(connections, bandPlus.Activated:Connect(function()
 				state.buyBandageTarget = math.min(10, (tonumber(state.buyBandageTarget) or 10) + 1)
 				refreshShopUI(); configManager.save()
+			end))
+			table.insert(connections, bandValLbl.FocusLost:Connect(function()
+				local raw = tostring(bandValLbl.Text or ""):gsub("%D", "")
+				local parsed = tonumber(raw)
+				if parsed then
+					state.buyBandageTarget = math.clamp(math.floor(parsed), 1, 10)
+					configManager.save()
+				end
+				refreshShopUI()
 			end))
 
 			table.insert(connections, localPlayer:GetAttributeChangedSignal("GhoulCoins"):Connect(refreshShopUI))
@@ -15445,8 +15694,18 @@ local function buildLeonHubUI()
 			refreshActivityIndicators()
 		end
 
+		local soloGuardSwitch = createSwitchRow(sysCard, "lbl_sologuard", "Auto-exit Forest if another player joins (auto-ON when solo)", state.soloGuardEnabled ~= false, 2, function(v)
+			soloGuard.setEnabled(v)
+		end, true)
+		soloGuard.onSyncToggleUI = function(v)
+			soloGuardSwitch.setValue(v)
+		end
+		table.insert(resetUICallbacks, function()
+			soloGuard.setEnabled(state.soloGuardEnabled ~= false, true)
+		end)
+
 		local afkRow = Instance.new("Frame")
-		afkRow.LayoutOrder = 2
+		afkRow.LayoutOrder = 3
 		afkRow.Size = UDim2.new(1, 0, 0, 28)
 		afkRow.BackgroundColor3 = THEME.InputBg
 		afkRow.BorderSizePixel = 0
@@ -15476,9 +15735,9 @@ local function buildLeonHubUI()
 		afkLbl.Parent = afkRow
 		registerText(afkLbl, "lbl_antiafk")
 
-		-- สถานะ Solo Guard (ทำงานอัตโนมัติในป่า ไม่มีสวิตช์ปิด) + ปุ่มทดสอบ
+		-- สถานะ Solo Guard (เปิดอัตโนมัติทุกครั้งที่รัน แต่สามารถกดปิดชั่วคราวได้)
 		local soloStatusRow = Instance.new("Frame")
-		soloStatusRow.LayoutOrder = 3
+		soloStatusRow.LayoutOrder = 4
 		soloStatusRow.Size = UDim2.new(1, 0, 0, 26)
 		soloStatusRow.BackgroundColor3 = THEME.InputBg
 		soloStatusRow.BorderSizePixel = 0
@@ -15509,13 +15768,25 @@ local function buildLeonHubUI()
 		applyFont(soloLbl, "SemiBold")
 		soloLbl.Parent = soloStatusRow
 
-		soloGuard.onStatusUpdated = function(msg)
+		soloGuard.onStatusUpdated = function(msg, mode)
+			local dotCol = THEME.Danger
+			local txtCol = Color3.fromRGB(248, 113, 113)
+			if mode == "armed" then
+				dotCol = THEME.Emerald
+				txtCol = Color3.fromRGB(134, 239, 172)
+			elseif mode == "standby" then
+				dotCol = THEME.Amber
+				txtCol = Color3.fromRGB(251, 191, 36)
+			elseif mode == "off" then
+				dotCol = THEME.TextMuted
+				txtCol = THEME.TextMuted
+			end
 			if soloLbl and soloLbl.Parent then
 				soloLbl.Text = "Solo Guard: " .. tostring(msg)
-				soloLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+				soloLbl.TextColor3 = txtCol
 			end
 			if soloDot and soloDot.Parent then
-				soloDot.BackgroundColor3 = THEME.Danger
+				soloDot.BackgroundColor3 = dotCol
 			end
 		end
 
