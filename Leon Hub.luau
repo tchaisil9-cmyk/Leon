@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "v1.5"
+local SCRIPT_VERSION = "v1.6"
 local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
 local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
 local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
@@ -437,6 +437,8 @@ local state = {
 	selectedGunWeapon = nil,
 	animalWeaponMode = "Auto", -- "Melee" | "Gun" | "Auto"
 	animalUseSkill = false, -- true = ใช้สกิล | false = ไม่ใช้สกิล
+	monsterWeaponMode = "Auto", -- "Melee" | "Gun" | "Auto" (สำหรับ Auto Monsters / Auto Bosses)
+	monsterUseSkill = false, -- true = ใช้สกิล | false = ไม่ใช้สกิล (เฉพาะเมื่อมอนเดินพื้น > 2 ตัว)
 	mineOreMode = "Normal", -- "Normal" | "Center"
 	selectAllAnimals = true,
 	selectedAnimals = {}, -- [SpeciesName] = true
@@ -571,6 +573,8 @@ do
 			selectedGunWeapon = (type(state.selectedGunWeapon) == "string") and state.selectedGunWeapon or nil,
 			animalWeaponMode = (state.animalWeaponMode == "Melee" or state.animalWeaponMode == "Gun" or state.animalWeaponMode == "Auto") and state.animalWeaponMode or "Auto",
 			animalUseSkill = state.animalUseSkill == true,
+			monsterWeaponMode = (state.monsterWeaponMode == "Melee" or state.monsterWeaponMode == "Gun" or state.monsterWeaponMode == "Auto") and state.monsterWeaponMode or "Auto",
+			monsterUseSkill = state.monsterUseSkill == true,
 			mineOreMode = (state.mineOreMode == "Center") and "Center" or "Normal",
 			autoNightMonsters = state.autoNightMonsters == true,
 			selectAllAnimals = state.selectAllAnimals == true,
@@ -711,6 +715,12 @@ do
 		if type(data.animalUseSkill) == "boolean" then
 			state.animalUseSkill = data.animalUseSkill
 		end
+		if data.monsterWeaponMode == "Melee" or data.monsterWeaponMode == "Gun" or data.monsterWeaponMode == "Auto" then
+			state.monsterWeaponMode = data.monsterWeaponMode
+		end
+		if type(data.monsterUseSkill) == "boolean" then
+			state.monsterUseSkill = data.monsterUseSkill
+		end
 		if data.mineOreMode == "Normal" or data.mineOreMode == "Center" then
 			state.mineOreMode = data.mineOreMode
 		end
@@ -820,6 +830,8 @@ do
 		state.selectedDifficulty = "NORMAL"
 		state.animalWeaponMode = "Auto"
 		state.animalUseSkill = false
+		state.monsterWeaponMode = "Auto"
+		state.monsterUseSkill = false
 		state.mineOreMode = "Normal"
 		state.selectedMeleeWeapon = nil
 		state.selectedGunWeapon = nil
@@ -2547,7 +2559,7 @@ do
 			SeedMax = 1073741824,
 		},
 		["DuoGuns"] = {
-			Shot = { Range = 260, FalloffStart = 80, FalloffMinFactor = 0.6 },
+			Shot = { Range = 170, FalloffStart = 80, FalloffMinFactor = 0.6 },
 			FireCooldown = 0.16,
 			MagSize = 32,
 			AmmoAttr = "Ammo_Pistol",
@@ -2620,6 +2632,41 @@ do
 	function gunCombat.hasAmmo(tool)
 		local mag, reserve = gunCombat.getAmmoStatus(tool)
 		return mag > 0 or reserve > 0
+	end
+
+	function gunCombat.getShootRange(tool, cfg, isPreta, isOverheadFlying)
+		local isDuo = gunCombat.isDuoGun(tool)
+		if isDuo then
+			local reachMult = 1
+			if gunConfigMod and type(gunConfigMod.ReachOf) == "function" then
+				local okR, rInfo = capGuard.call(gunConfigMod.ReachOf, tool and tool.Name)
+				if okR and type(rInfo) == "table" and tonumber(rInfo.Range) then
+					reachMult = tonumber(rInfo.Range)
+				end
+			elseif tool and (tool.Name == "TOP DuoGun" or tool.Name == "CC DuoGun" or tool.Name == "Tiger DuoGun") then
+				reachMult = 1.5
+			end
+			local rawDuoRange = 170 * reachMult
+			return math.floor(rawDuoRange * 0.94), rawDuoRange
+		end
+
+		local shotCfg = (type(cfg) == "table" and type(cfg.Shot) == "table") and cfg.Shot or {}
+		local rawRange = tonumber(shotCfg.Range) or 80
+		local spread = tonumber(shotCfg.Spread) or 0
+		local falloffStart = tonumber(shotCfg.FalloffStart) or 25
+
+		-- ไรเฟิล (ระยะ 800, ไม่มี spread) ใช้ระยะเต็ม 800 ตามเดิม
+		if rawRange >= 400 and spread <= 1 then
+			return rawRange, rawRange
+		end
+
+		-- ปืนลูกซอง (Double Barrel: Range=80, FalloffStart=25, Spread=6) เข้าใกล้ให้กระสุนโดนเต็มๆ
+		-- แต่ถ้าสู้ผีเปรตหรือตัวบินเหนือหัว อนุญาตให้ยิงได้ถึงระยะสูงสุดของปืน (~75m)
+		local hardCap = math.max(18, math.floor(rawRange * 0.94))
+		if spread >= 3 and not isPreta and not isOverheadFlying then
+			return math.min(hardCap, math.max(42, math.floor(falloffStart * 1.9))), rawRange
+		end
+		return hardCap, rawRange
 	end
 
 	function gunCombat.findContainingObstacle(char, myRoot)
@@ -2753,11 +2800,10 @@ do
 		local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
 		local dist = toTarget.Magnitude
 		local shotCfg = type(cfg.Shot) == "table" and cfg.Shot or {}
-		local maxRange = tonumber(shotCfg.Range) or (isDuo and 260 or 800)
-		local maxShootRange = math.max(800, maxRange)
 		local falloffStart = tonumber(shotCfg.FalloffStart) or 25
 		local isPreta = (targetModel ~= nil and string.find(string.lower(targetModel.Name), "preta", 1, true) ~= nil)
 		local isOverheadFlying = isMonster and (tPos.Y - myPos.Y >= 10)
+		local maxShootRange, maxRange = gunCombat.getShootRange(tool, cfg, isPreta, isOverheadFlying)
 		local kiteMin = isPreta and 58 or (isOverheadFlying and 10 or (isMonster and math.min(28, math.max(12, falloffStart * 0.8)) or 14))
 		local reloadSafeDist = isPreta and 62 or (isOverheadFlying and 12 or 28)
 
@@ -2862,7 +2908,8 @@ do
 		local losTag = (aimPartUsed == "head" and clearLOS) and " [Head]" or ""
 
 		if dist > maxShootRange then
-			stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, maxShootRange * 0.85)
+			local approachStop = isPreta and math.max(60, maxShootRange * 0.88) or math.max(12, maxShootRange * 0.80)
+			stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, approachStop)
 			losTag = " [Approach]"
 		elseif isMonster and dist < kiteMin and flatTo.Magnitude > 1.0 then
 			-- ถอยรักษาระยะปลอดภัย (ผีเปรตถอยไกลถึง ~65 studs ก่อนยิง)
@@ -3348,11 +3395,87 @@ local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum
 	end
 end
 
+function gunCombat.needsWeaponSwitch(tool)
+	if not tool then
+		return true
+	end
+	if gunCombat.isGun(tool) then
+		local wantedGun = state.selectedGunWeapon
+		if type(wantedGun) == "string" and wantedGun ~= "" and tool.Name ~= wantedGun then
+			local targetTool = findToolByName(wantedGun, false)
+			if targetTool and gunCombat.isGun(targetTool) and gunCombat.hasAmmo(targetTool) then
+				return true
+			end
+		end
+	else
+		local wantedMelee = state.selectedMeleeWeapon
+		if type(wantedMelee) == "string" and wantedMelee ~= "" and tool.Name ~= wantedMelee then
+			local targetTool = findToolByName(wantedMelee, false)
+			if targetTool and isMeleeTool and isMeleeTool(targetTool) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function gunCombat.needsModeSwitch(tool, mode, isPreta)
+	if not tool then return true end
+	if mode == "Gun" and not gunCombat.isGun(tool) then
+		local gn = ensureSelectedGunWeapon()
+		local gt = gn and findToolByName(gn, false) or nil
+		return gt ~= nil and gunCombat.isGun(gt) and gunCombat.hasAmmo(gt)
+	elseif mode == "Melee" and not isPreta and gunCombat.isGun(tool) then
+		local mn = ensureSelectedMeleeWeapon()
+		local mt = mn and findToolByName(mn, true) or nil
+		return mt ~= nil
+	end
+	return false
+end
+
 local function getModelRoot(model)
 	return model:FindFirstChild("HumanoidRootPart")
 		or model.PrimaryPart
 		or model:FindFirstChild("RootPart")
 		or model:FindFirstChildWhichIsA("BasePart", true)
+end
+
+-- นับจำนวนมอนสเตอร์/กองโจรเดินพื้นรอบตัวในระยะที่กำหนด (ใช้เช็กเงื่อนไข > 2 ตัวก่อนกดสกิล)
+function skillHelper.countNearbyGroundMonsters(myPos, radius)
+	local rMax = tonumber(radius) or 22
+	local count = 0
+	forEachAliveMonster(function(model, hum)
+		local root = getModelRoot(model)
+		if root and not isFlyingTarget(model, root, hum) then
+			if (root.Position - myPos).Magnitude <= rMax then
+				count += 1
+				if count > 2 then
+					return false
+				end
+			end
+		end
+		return true
+	end)
+	if count <= 2 then
+		local banditsFolder = workspace:FindFirstChild("Bandits")
+		if banditsFolder then
+			for _, desc in ipairs(banditsFolder:GetDescendants()) do
+				if desc:IsA("Humanoid") and desc.Health > 0 then
+					local bModel = desc.Parent
+					if bModel and bModel:IsA("Model") then
+						local bRoot = getModelRoot(bModel)
+						if bRoot and (bRoot.Position - myPos).Magnitude <= rMax then
+							count += 1
+							if count > 2 then
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return count
 end
 
 -- ==========================================
@@ -3524,7 +3647,7 @@ local function startAutoFarmAnimalsLoop()
 				local curFlying = isFlyingTarget(animal, aRoot, aHum)
 				local needModeCheck = (state.animalWeaponMode == "Gun" and not gunCombat.isGun(tool))
 					or (state.animalWeaponMode == "Melee" and gunCombat.isGun(tool))
-				if tool.Parent ~= char or curFlying ~= prevFlying or needModeCheck then
+				if tool.Parent ~= char or curFlying ~= prevFlying or needModeCheck or gunCombat.needsWeaponSwitch(tool) then
 					local nextTool, nextMode
 					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, animal, aRoot, aHum, function() return state.autoFarmAnimals end, state.animalWeaponMode)
 					if not nextTool then
@@ -3758,7 +3881,7 @@ local function startAutoFarmMonstersLoop()
 			end
 			farmBusy.monster = true
 
-			local tool, equipMode, prevFlying = equipWeaponForTarget(myHum, monster, mRoot, mHum, function() return state.autoFarmMonsters end)
+			local tool, equipMode, prevFlying = equipWeaponForTarget(myHum, monster, mRoot, mHum, function() return state.autoFarmMonsters end, state.monsterWeaponMode)
 			if not tool then
 				if setPranStatus then
 					local msg = (equipMode == "out_of_ammo") and "Out of ammo! (No melee)"
@@ -3812,9 +3935,10 @@ local function startAutoFarmMonstersLoop()
 				end
 
 				local curFlying = isFlyingTarget(monster, mRoot, mHum)
-				if tool.Parent ~= char or curFlying ~= prevFlying then
+				local needMonsterMode = gunCombat.needsModeSwitch(tool, state.monsterWeaponMode, false)
+				if tool.Parent ~= char or curFlying ~= prevFlying or needMonsterMode or gunCombat.needsWeaponSwitch(tool) then
 					local nextTool, nextMode
-					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, monster, mRoot, mHum, function() return state.autoFarmMonsters end)
+					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, monster, mRoot, mHum, function() return state.autoFarmMonsters end, state.monsterWeaponMode)
 					if not nextTool then
 						if setPranStatus and nextMode == "out_of_ammo" then
 							setPranStatus("Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120))
@@ -3882,7 +4006,9 @@ local function startAutoFarmMonstersLoop()
 
 					local canSwing = (dist <= 6.2) and (heightDiff <= 2.2) and (not stepAhead or dist <= 3.5)
 					if canSwing then
-						skillHelper.tryUseSkills(ctx, char, tool)
+						if state.monsterUseSkill and skillHelper.countNearbyGroundMonsters(myRoot.Position, 22) > 2 then
+							skillHelper.tryUseSkills(ctx, char, tool, true)
+						end
 						if now - lastActivateTime >= 0.16 then
 							lastActivateTime = now
 							pcall(function()
@@ -3995,7 +4121,8 @@ local function startAutoFarmBossesLoop()
 			end
 			bossFarmEngaged = true
 
-			local tool, equipMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end)
+			local initBossMode = (state.monsterWeaponMode == "Gun" or state.monsterWeaponMode == "Melee") and state.monsterWeaponMode or nil
+			local tool, equipMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, initBossMode)
 			if not tool then
 				if setPranStatus then
 					local msg = (equipMode == "out_of_ammo") and "Boss: Out of ammo!"
@@ -4047,11 +4174,15 @@ local function startAutoFarmBossesLoop()
 				end
 
 				local curFlying = isFlyingTarget(boss, bRoot, bHum)
+				local isPretaBoss = (string.find(string.lower(boss.Name), "preta", 1, true) ~= nil)
 				local samingPhase = gunCombat.getSamingPhase(boss)
 				local curDistToBoss = (bRoot.Position - myRoot.Position).Magnitude
 				local forcedBossMode = nil
 				local wantSwitchForSaming = false
-				if samingPhase == 1 then
+				if state.monsterWeaponMode == "Gun" or state.monsterWeaponMode == "Melee" then
+					forcedBossMode = state.monsterWeaponMode
+					wantSwitchForSaming = gunCombat.needsModeSwitch(tool, state.monsterWeaponMode, isPretaBoss)
+				elseif samingPhase == 1 then
 					forcedBossMode = "Melee"
 					wantSwitchForSaming = gunCombat.isGun(tool)
 				elseif samingPhase >= 2 then
@@ -4067,7 +4198,7 @@ local function startAutoFarmBossesLoop()
 					end
 				end
 
-				if tool.Parent ~= char or curFlying ~= prevFlying or wantSwitchForSaming then
+				if tool.Parent ~= char or curFlying ~= prevFlying or wantSwitchForSaming or gunCombat.needsWeaponSwitch(tool) then
 					local nextTool, nextMode
 					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, forcedBossMode)
 					if not nextTool then
@@ -4132,7 +4263,9 @@ local function startAutoFarmBossesLoop()
 
 					local canSwing = (dist <= 6.8) and (heightDiff <= 3.0) and (not stepAhead or dist <= 3.8)
 					if canSwing then
-						skillHelper.tryUseSkills(ctx, char, tool)
+						if state.monsterUseSkill and skillHelper.countNearbyGroundMonsters(myRoot.Position, 22) > 2 then
+							skillHelper.tryUseSkills(ctx, char, tool, true)
+						end
 						if now - lastActivateTime >= 0.16 then
 							lastActivateTime = now
 							pcall(function()
@@ -4420,7 +4553,9 @@ local function startMonsterKillAuraLoop()
 
 					local canSwing = (curDist <= 6.8) and (heightDiff <= 2.8) and (not stepAhead or curDist <= 3.8)
 					if canSwing then
-						skillHelper.tryUseSkills(kaCtx, char, tool)
+						if state.autoSkill and skillHelper.countNearbyGroundMonsters(myRoot.Position, math.max(20, detectRange)) > 2 then
+							skillHelper.tryUseSkills(kaCtx, char, tool)
+						end
 						local swingNow = os.clock()
 						if swingNow - lastActivateTime >= 0.16 then
 							lastActivateTime = swingNow
@@ -8645,7 +8780,7 @@ do
 				local originPos = (headPart or myRoot).Position
 				local _, _, cfg = gunCombat.getAmmoStatus(gunTool)
 				local shotCfg = type(cfg.Shot) == "table" and cfg.Shot or {}
-				local maxShootRange = math.max(800, tonumber(shotCfg.Range) or 800)
+				local maxShootRange = gunCombat.getShootRange(gunTool, cfg, false, false)
 				local canPierce = (shotCfg.Pierce == true)
 
 				-- ตรวจเป้าหมายเดิมว่ายังมีชีวิตและเช็กผลกระสุนนัดก่อนว่ายิงโดนจริงหรือไม่ (กันยิงทิ้งเปลืองกระสุน)
@@ -10189,6 +10324,8 @@ local function buildLeonHubUI()
 			card_weapons = "อาวุธต่อสู้ (Combat Weapons)",
 			card_killaura = "Kill Aura และสกิลอัตโนมัติ",
 			card_combatfarm = "ฟาร์มต่อสู้ (Combat Auto Farm)",
+			card_animalfarm = "ฟาร์มสัตว์ (Auto Animals)",
+			card_monsterfarm = "ฟาร์มมอน & บอส (Monsters & Boss)",
 
 			card_esp = "แสดงตำแหน่ง (ESP Overlays)",
 			card_graphics = "กราฟิกและวิสัยทัศน์ (Graphics & Vision)",
@@ -10300,6 +10437,8 @@ local function buildLeonHubUI()
 			card_weapons = "Combat Weapons",
 			card_killaura = "Kill Aura & Auto Skill",
 			card_combatfarm = "Combat Auto Farm",
+			card_animalfarm = "Animal Auto Farm",
+			card_monsterfarm = "Monsters & Bosses Auto Farm",
 
 			card_esp = "ESP Overlays",
 			card_graphics = "Graphics & Vision",
@@ -10407,7 +10546,7 @@ local function buildLeonHubUI()
 		lbl_dodge_tiger = "พุ่งหลบด้านข้างอัตโนมัติเมื่อเสือหรือเสือสมิงพุ่งงับ",
 		lbl_killaura = "ตีผี บอส และกองโจรอัตโนมัติ (ใกล้มีด / ไกล-บินปืน)",
 		lbl_showrange = "แสดงวงกลมระยะ Aura 3 มิติรอบตัว",
-		lbl_autoskill = "กดสกิลอาวุธ Z / X / C อัตโนมัติเมื่อพร้อม",
+		lbl_autoskill = "กดสกิลอาวุธ Z / X / C อัตโนมัติเมื่อมีมอนเดินพื้น > 2 ตัว",
 		lbl_farm_animals = "ล่าสัตว์ที่เลือกตามโหมดอาวุธ (มีด / ปืน / ออโต้)",
 		lbl_farm_monsters = "ฟาร์มผีทั่วไป (เปิดพร้อมบอสและโหมดอื่นได้)",
 		lbl_night_monsters = "มืดเปิดผี+บอสอัตโนมัติ • เช้ากลับไปฟาร์มเดิม",
@@ -10560,14 +10699,14 @@ local function buildLeonHubUI()
 	attachToParentSafely(screenGui, false)
 
 	-- ==========================================
-	-- ปุ่มลอย "LH" (ลากได้ทั้ง PC/มือถือ + จำตำแหน่ง)
+	-- ปุ่มลอย "LH" (รีเซ็ตตำแหน่งเริ่มต้นทุกครั้งที่รันใหม่ + รองรับลาก/แตะบนมือถือ)
 	-- ==========================================
+	local DEFAULT_PILL_POS = UDim2.new(0, 14, 0.5, -24)
+	state.pillPos = nil
 	local togglePill = Instance.new("TextButton")
 	togglePill.Name = genNodeName("BTN_")
 	togglePill.Size = UDim2.fromOffset(48, 48)
-	togglePill.Position = (type(state.pillPos) == "table" and tonumber(state.pillPos.x) and tonumber(state.pillPos.y))
-		and UDim2.fromOffset(state.pillPos.x, state.pillPos.y)
-		or UDim2.new(0, 14, 0.5, -24)
+	togglePill.Position = DEFAULT_PILL_POS
 	togglePill.BackgroundColor3 = THEME.HeaderBg
 	togglePill.BorderSizePixel = 0
 	togglePill.AutoButtonColor = false
@@ -10964,49 +11103,64 @@ local function buildLeonHubUI()
 		end))
 	end
 
-	-- ลากปุ่มลอย LH + กดสลับเปิด/ซ่อน
+	-- ลากปุ่มลอย LH + กดสลับเปิด/ซ่อน (รองรับนิ้วสัมผัสหลายจุดบนมือถือ + กันหลุดขอบจอ)
 	do
-		local dragging = false
+		local activeInput = nil
 		local moved = false
 		local dragStart = nil
-		local startPos = nil
+		local startAbs = nil
+		local lastToggleAt = 0
+
+		local function triggerTogglePill()
+			local now = os.clock()
+			if now - lastToggleAt < 0.22 then return end
+			lastToggleAt = now
+			setWindowOpen(not isWindowOpen)
+		end
+
 		table.insert(connections, togglePill.InputBegan:Connect(function(input)
+			if activeInput then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
+				activeInput = input
 				moved = false
 				dragStart = input.Position
-				startPos = togglePill.Position
+				startAbs = togglePill.AbsolutePosition
 			end
 		end))
 		table.insert(connections, UserInputService.InputChanged:Connect(function(input)
-			if not dragging then return end
-			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			if not activeInput then return end
+			local isSameTouch = (activeInput.UserInputType == Enum.UserInputType.Touch and input == activeInput)
+			local isMouseMove = (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
+			if isSameTouch or isMouseMove then
 				local delta = input.Position - dragStart
-				if delta.Magnitude > 6 then
+				if delta.Magnitude > 10 then
 					moved = true
 				end
-				if moved then
-					local nx = math.floor(startPos.X.Offset + delta.X)
-					local ny = math.floor(startPos.Y.Offset + delta.Y)
-					togglePill.Position = UDim2.new(startPos.X.Scale, nx, startPos.Y.Scale, ny)
+				if moved and startAbs then
+					local cam = workspace.CurrentCamera
+					local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+					local pillW = togglePill.AbsoluteSize.X > 0 and togglePill.AbsoluteSize.X or 48
+					local pillH = togglePill.AbsoluteSize.Y > 0 and togglePill.AbsoluteSize.Y or 48
+					local nx = math.clamp(math.floor(startAbs.X + delta.X), 4, math.max(4, math.floor(vp.X - pillW - 4)))
+					local ny = math.clamp(math.floor(startAbs.Y + delta.Y), 4, math.max(4, math.floor(vp.Y - pillH - 4)))
+					togglePill.Position = UDim2.fromOffset(nx, ny)
 				end
 			end
 		end))
 		table.insert(connections, UserInputService.InputEnded:Connect(function(input)
-			if not dragging then return end
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
-				if moved then
-					local abs = togglePill.AbsolutePosition
-					state.pillPos = { x = math.floor(abs.X), y = math.floor(abs.Y) }
-					togglePill.Position = UDim2.fromOffset(state.pillPos.x, state.pillPos.y)
-					configManager.save()
+			if not activeInput then return end
+			if input == activeInput then
+				local wasMoved = moved
+				activeInput = nil
+				moved = false
+				if not wasMoved then
+					triggerTogglePill()
 				end
 			end
 		end))
 		table.insert(connections, togglePill.Activated:Connect(function()
 			if not moved then
-				setWindowOpen(not isWindowOpen)
+				triggerTogglePill()
 			end
 		end))
 	end
@@ -12554,8 +12708,8 @@ local function buildLeonHubUI()
 			refreshAuraRangeBtns()
 		end)
 
-		-- Right: Combat Auto Farm
-		local combatFarmCard = createSectionCard(combatRight, "card_combatfarm", "Pass Auto-ON", 1, true)
+		-- Right 1: Animal Auto Farm (แยกช่องจาก Monsters & Bosses)
+		local combatFarmCard = createSectionCard(combatRight, "card_animalfarm", "Pass Auto-ON", 1, true)
 
 		do
 			local filterExpanded = false
@@ -12856,7 +13010,10 @@ local function buildLeonHubUI()
 			table.insert(themeRefreshCallbacks, refreshAnimalSkillBtns)
 		end
 
-		farmSwitches.Monsters = createSwitchRow(combatFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 6, function(v)
+		-- Right 2: Monsters & Bosses Auto Farm (แยกช่อง + เลือก Melee / Gun / Auto)
+		local monsterFarmCard = createSectionCard(combatRight, "card_monsterfarm", "Pass Auto-ON", 2, true)
+
+		farmSwitches.Monsters = createSwitchRow(monsterFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 1, function(v)
 			setActiveFarmMode("Monsters", v)
 		end, true)
 
@@ -12907,7 +13064,7 @@ local function buildLeonHubUI()
 				end
 			end
 
-			local nightMonstersSwitch = createSwitchRow(combatFarmCard, "lbl_night_monsters", DEFAULT_NIGHT_SUB, state.autoNightMonsters, 7, function(v)
+			local nightMonstersSwitch = createSwitchRow(monsterFarmCard, "lbl_night_monsters", DEFAULT_NIGHT_SUB, state.autoNightMonsters, 2, function(v)
 				state.autoNightMonsters = v
 				nightOverrideActive = false
 				savedPreNightFarm = nil
@@ -12989,9 +13146,140 @@ local function buildLeonHubUI()
 			end)
 		end
 
-		farmSwitches.Bosses = createSwitchRow(combatFarmCard, "lbl_farm_bosses", "Preta (Gun) & Saming (Hybrid) • Boss first", state.autoFarmBosses, 8, function(v)
+		farmSwitches.Bosses = createSwitchRow(monsterFarmCard, "lbl_farm_bosses", "Preta (Gun) & Saming (Hybrid) • Boss first", state.autoFarmBosses, 3, function(v)
 			setActiveFarmMode("Bosses", v)
 		end, true)
+
+		do
+			local mwmBar = Instance.new("Frame")
+			mwmBar.LayoutOrder = 4
+			mwmBar.Size = UDim2.new(1, 0, 0, 28)
+			mwmBar.BackgroundColor3 = THEME.InputBg
+			mwmBar.BorderSizePixel = 0
+			mwmBar.ZIndex = 9
+			mwmBar.Parent = monsterFarmCard
+			addCorner(mwmBar, 7)
+			addStroke(mwmBar, THEME.BorderSoft, 1, 0)
+
+			local mwmPad = Instance.new("UIPadding")
+			mwmPad.PaddingTop = UDim.new(0, 3)
+			mwmPad.PaddingBottom = UDim.new(0, 3)
+			mwmPad.PaddingLeft = UDim.new(0, 3)
+			mwmPad.PaddingRight = UDim.new(0, 3)
+			mwmPad.Parent = mwmBar
+
+			local mwmLayout = Instance.new("UIListLayout")
+			mwmLayout.FillDirection = Enum.FillDirection.Horizontal
+			mwmLayout.Padding = UDim.new(0, 4)
+			mwmLayout.SortOrder = Enum.SortOrder.LayoutOrder
+			mwmLayout.Parent = mwmBar
+
+			local MWM_MODES = {
+				{ key = "Melee", label = "Melee" },
+				{ key = "Gun", label = "Gun" },
+				{ key = "Auto", label = "Auto" },
+			}
+			local mwmBtns = {}
+			local function refreshMonsterWeaponModeBtns()
+				for _, m in ipairs(MWM_MODES) do
+					local b = mwmBtns[m.key]
+					if b then
+						local active = (state.monsterWeaponMode == m.key)
+						b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+					end
+				end
+			end
+			for i, m in ipairs(MWM_MODES) do
+				local b = Instance.new("TextButton")
+				b.LayoutOrder = i
+				b.Size = UDim2.new(1 / 3, -3, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.Text = m.label
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 10
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = mwmBar
+				addCorner(b, 5)
+				mwmBtns[m.key] = b
+				table.insert(connections, b.Activated:Connect(function()
+					state.monsterWeaponMode = m.key
+					refreshMonsterWeaponModeBtns()
+					configManager.save()
+				end))
+			end
+			refreshMonsterWeaponModeBtns()
+			table.insert(resetUICallbacks, refreshMonsterWeaponModeBtns)
+			table.insert(themeRefreshCallbacks, refreshMonsterWeaponModeBtns)
+		end
+
+		do
+			local mskBar = Instance.new("Frame")
+			mskBar.LayoutOrder = 5
+			mskBar.Size = UDim2.new(1, 0, 0, 28)
+			mskBar.BackgroundColor3 = THEME.InputBg
+			mskBar.BorderSizePixel = 0
+			mskBar.ZIndex = 9
+			mskBar.Parent = monsterFarmCard
+			addCorner(mskBar, 7)
+			addStroke(mskBar, THEME.BorderSoft, 1, 0)
+
+			local mskPad = Instance.new("UIPadding")
+			mskPad.PaddingTop = UDim.new(0, 3)
+			mskPad.PaddingBottom = UDim.new(0, 3)
+			mskPad.PaddingLeft = UDim.new(0, 3)
+			mskPad.PaddingRight = UDim.new(0, 3)
+			mskPad.Parent = mskBar
+
+			local mskLayout = Instance.new("UIListLayout")
+			mskLayout.FillDirection = Enum.FillDirection.Horizontal
+			mskLayout.Padding = UDim.new(0, 4)
+			mskLayout.SortOrder = Enum.SortOrder.LayoutOrder
+			mskLayout.Parent = mskBar
+
+			local MSK_MODES = {
+				{ val = true, i18nKey = "btn_animal_use_skill" },
+				{ val = false, i18nKey = "btn_animal_no_skill" },
+			}
+			local mskBtns = {}
+			local function refreshMonsterSkillBtns()
+				for _, m in ipairs(MSK_MODES) do
+					local b = mskBtns[m.val]
+					if b then
+						local active = (state.monsterUseSkill == m.val)
+						b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+					end
+				end
+			end
+			for i, m in ipairs(MSK_MODES) do
+				local b = Instance.new("TextButton")
+				b.LayoutOrder = i
+				b.Size = UDim2.new(0.5, -2, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 10
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = mskBar
+				addCorner(b, 5)
+				registerText(b, m.i18nKey)
+				mskBtns[m.val] = b
+				table.insert(connections, b.Activated:Connect(function()
+					state.monsterUseSkill = m.val
+					refreshMonsterSkillBtns()
+					configManager.save()
+				end))
+			end
+			refreshMonsterSkillBtns()
+			table.insert(resetUICallbacks, refreshMonsterSkillBtns)
+			table.insert(themeRefreshCallbacks, refreshMonsterSkillBtns)
+		end
 	end
 	buildCombatTab()
 
