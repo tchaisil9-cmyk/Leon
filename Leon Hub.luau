@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "v1.4"
+local SCRIPT_VERSION = "v1.5"
 local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
 local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
 local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
@@ -402,6 +402,8 @@ local state = {
 	autoExitPreBoss = false,
 	autoExitOnBloodMoon = false,
 	autoExitOnSecondLife = false,
+	autoExitOnOutOfAmmo = false,
+	autoExitAmmoType = "Rifle Ammo", -- "Rifle Ammo" | "Shotgun Shells" | "Pistol Ammo"
 	autoSleepAtNight = false,
 	autoClimbDownDawn = true,
 	autoSnipeTreehouse = false,
@@ -535,6 +537,8 @@ do
 			autoExitPreBoss = state.autoExitPreBoss == true,
 			autoExitOnBloodMoon = state.autoExitOnBloodMoon == true,
 			autoExitOnSecondLife = state.autoExitOnSecondLife == true,
+			autoExitOnOutOfAmmo = state.autoExitOnOutOfAmmo == true,
+			autoExitAmmoType = (state.autoExitAmmoType == "Rifle Ammo" or state.autoExitAmmoType == "Shotgun Shells" or state.autoExitAmmoType == "Pistol Ammo") and state.autoExitAmmoType or "Rifle Ammo",
 			autoSleepAtNight = state.autoSleepAtNight == true,
 			autoClimbDownDawn = state.autoClimbDownDawn == true,
 			autoSnipeTreehouse = state.autoSnipeTreehouse == true,
@@ -665,6 +669,10 @@ do
 		if type(data.autoExitPreBoss) == "boolean" then state.autoExitPreBoss = data.autoExitPreBoss end
 		if type(data.autoExitOnBloodMoon) == "boolean" then state.autoExitOnBloodMoon = data.autoExitOnBloodMoon end
 		if type(data.autoExitOnSecondLife) == "boolean" then state.autoExitOnSecondLife = data.autoExitOnSecondLife end
+		if type(data.autoExitOnOutOfAmmo) == "boolean" then state.autoExitOnOutOfAmmo = data.autoExitOnOutOfAmmo end
+		if data.autoExitAmmoType == "Rifle Ammo" or data.autoExitAmmoType == "Shotgun Shells" or data.autoExitAmmoType == "Pistol Ammo" then
+			state.autoExitAmmoType = data.autoExitAmmoType
+		end
 		if type(data.autoSleepAtNight) == "boolean" then state.autoSleepAtNight = data.autoSleepAtNight end
 		if type(data.autoClimbDownDawn) == "boolean" then state.autoClimbDownDawn = data.autoClimbDownDawn end
 		if type(data.autoSnipeTreehouse) == "boolean" then state.autoSnipeTreehouse = data.autoSnipeTreehouse end
@@ -784,6 +792,8 @@ do
 		state.autoExitPreBoss = false
 		state.autoExitOnBloodMoon = false
 		state.autoExitOnSecondLife = false
+		state.autoExitOnOutOfAmmo = false
+		state.autoExitAmmoType = "Rifle Ammo"
 		state.autoSleepAtNight = false
 		state.autoClimbDownDawn = true
 		state.autoSnipeTreehouse = false
@@ -7427,6 +7437,45 @@ do
 			end
 		end
 
+		if state.autoExitOnOutOfAmmo then
+			local EXIT_AMMO_ATTR = {
+				["Rifle Ammo"] = { attr = "Ammo_Rifle", short = "Rifle" },
+				["Shotgun Shells"] = { attr = "Ammo_Shells", short = "Shotgun" },
+				["Pistol Ammo"] = { attr = "Ammo_Pistol", short = "Pistol" },
+			}
+			local info = EXIT_AMMO_ATTR[state.autoExitAmmoType] or EXIT_AMMO_ATTR["Rifle Ammo"]
+			local rawReserve = localPlayer:GetAttribute(info.attr)
+			local ammoLoaded = (localPlayer:GetAttribute("DL_Ammo") == true) or (rawReserve ~= nil)
+			if ammoLoaded then
+				local reserve = tonumber(rawReserve) or 0
+				if reserve <= 0 then
+					local magLeft = 0
+					local function scanMag(container)
+						if not container then return end
+						for _, t in ipairs(container:GetChildren()) do
+							if t:IsA("Tool") and gunCombat.isGun(t) then
+								local isDuo = gunCombat.isDuoGun(t)
+								local cfg = gunCombat.getConfig(t.Name)
+								local tAttr = isDuo and "Ammo_Pistol" or (cfg and cfg.AmmoAttr or "Ammo_Rifle")
+								if tAttr == info.attr then
+									local m = tonumber(t:GetAttribute("Mag"))
+									if m == nil then
+										m = (cfg and tonumber(cfg.MagSize)) or (isDuo and 32 or 2)
+									end
+									if m > magLeft then magLeft = m end
+								end
+							end
+						end
+					end
+					scanMag(localPlayer.Character)
+					scanMag(localPlayer:FindFirstChildOfClass("Backpack"))
+					if magLeft <= 0 then
+						return string.format("Out of %s Ammo!", info.short)
+					end
+				end
+			end
+		end
+
 		return nil
 	end
 
@@ -9785,6 +9834,7 @@ local function cleanup()
 	state.autoExitPreBoss = false
 	state.autoExitOnBloodMoon = false
 	state.autoExitOnSecondLife = false
+	state.autoExitOnOutOfAmmo = false
 	state.autoSleepAtNight = false
 	state.autoClimbDownDawn = true
 	state.autoSnipeTreehouse = false
@@ -9977,7 +10027,7 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 end))
 
 -- ==========================================
--- สร้าง UI โฉมใหม่ (Leon Hub v1.4 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
+-- สร้าง UI โฉมใหม่ (Leon Hub v1.5 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
 -- ==========================================
 local function buildLeonHubUI()
 	local TweenService = game:GetService("TweenService")
@@ -10214,6 +10264,7 @@ local function buildLeonHubUI()
 			lbl_exit_preboss = "ออกล่วงหน้าก่อนบอสเกิด (~45 วิ)",
 			lbl_exit_blood = "ออกเมื่อคืน BloodMoon",
 			lbl_exit_second = "ออกทันทีเมื่อใช้ Second Life",
+			lbl_exit_ammo = "ออกเมื่อกระสุนหมด",
 
 			lbl_autorejoin = "เข้าล็อบบี้อัตโนมัติเมื่อหลุด (Auto Rejoin)",
 			lbl_antiafk = "Anti-AFK พื้นหลัง: ทำงานอัตโนมัติตลอดเวลา",
@@ -10324,6 +10375,7 @@ local function buildLeonHubUI()
 			lbl_exit_preboss = "Pre-Boss Extract",
 			lbl_exit_blood = "Exit on BloodMoon",
 			lbl_exit_second = "Exit on Second Life",
+			lbl_exit_ammo = "Exit when Out of Ammo",
 
 			lbl_autorejoin = "Auto Rejoin (Lobby -> Forest)",
 			lbl_antiafk = "Background Anti-AFK: Active & Protected",
@@ -10375,6 +10427,7 @@ local function buildLeonHubUI()
 		lbl_exit_preboss = "กลับล็อบบี้ล่วงหน้า ~45 วิ ก่อนคืนบอส",
 		lbl_exit_blood = "กลับล็อบบี้เมื่อเข้าคืนพระจันทร์สีเลือด",
 		lbl_exit_second = "โหวตกลับล็อบบี้ทันทีเมื่อ Second Life ทำงาน",
+		lbl_exit_ammo = "โหวตกลับล็อบบี้เมื่อกระสุนที่เลือกหมด (0 นัด)",
 		lbl_autorejoin = "เข้าล็อบบี้อัตโนมัติเมื่อหลุดหรือโดนเตะ",
 		lbl_auto_merchant = "เช้าแล้วพ่อค้าเกิดจะเดินไปซื้อจนครบจำนวนที่ตั้ง (ถ้าครบแล้วไม่ไป)",
 		lbl_notify_merchant = "เด้งแจ้งเตือนทันทีเมื่อพ่อค้าพเนจรเกิดในป่า",
@@ -14742,9 +14795,75 @@ local function buildLeonHubUI()
 		local exitSecondLifeSwitch = createSwitchRow(extractCard, "lbl_exit_second", "Votes Extract immediately on Second Life", state.autoExitOnSecondLife, 7, function(v)
 			state.autoExitOnSecondLife = v; configManager.save()
 		end, true)
+		local exitAmmoSwitch = createSwitchRow(extractCard, "lbl_exit_ammo", "Votes Extract when selected ammo runs out", state.autoExitOnOutOfAmmo, 8, function(v)
+			state.autoExitOnOutOfAmmo = v; configManager.save()
+		end, true)
+
+		local exitAmmoBar = Instance.new("Frame")
+		exitAmmoBar.LayoutOrder = 9
+		exitAmmoBar.Size = UDim2.new(1, 0, 0, 26)
+		exitAmmoBar.BackgroundColor3 = THEME.InputBg
+		exitAmmoBar.BorderSizePixel = 0
+		exitAmmoBar.ZIndex = 9
+		exitAmmoBar.Parent = extractCard
+		addCorner(exitAmmoBar, 7)
+		addStroke(exitAmmoBar, THEME.BorderSoft, 1, 0)
+
+		local exitAmmoPad = Instance.new("UIPadding")
+		exitAmmoPad.PaddingTop = UDim.new(0, 3)
+		exitAmmoPad.PaddingBottom = UDim.new(0, 3)
+		exitAmmoPad.PaddingLeft = UDim.new(0, 3)
+		exitAmmoPad.PaddingRight = UDim.new(0, 3)
+		exitAmmoPad.Parent = exitAmmoBar
+
+		local exitAmmoLay = Instance.new("UIListLayout")
+		exitAmmoLay.FillDirection = Enum.FillDirection.Horizontal
+		exitAmmoLay.Padding = UDim.new(0, 4)
+		exitAmmoLay.SortOrder = Enum.SortOrder.LayoutOrder
+		exitAmmoLay.Parent = exitAmmoBar
+
+		local EXIT_AMMO_OPTS = {
+			{ key = "Rifle Ammo", text = "Rifle" },
+			{ key = "Shotgun Shells", text = "Shotgun" },
+			{ key = "Pistol Ammo", text = "Pistol" },
+		}
+		local exitAmmoBtns = {}
+		local function refreshExitAmmoBtns()
+			for _, opt in ipairs(EXIT_AMMO_OPTS) do
+				local b = exitAmmoBtns[opt.key]
+				if b then
+					local active = (state.autoExitAmmoType == opt.key)
+					b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+					b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+				end
+			end
+		end
+		for i, opt in ipairs(EXIT_AMMO_OPTS) do
+			local b = Instance.new("TextButton")
+			b.LayoutOrder = i
+			b.Size = UDim2.new(1 / 3, -3, 1, 0)
+			b.BackgroundColor3 = THEME.InputBg
+			b.BorderSizePixel = 0
+			b.AutoButtonColor = false
+			b.Text = opt.text
+			b.TextColor3 = THEME.TextSecondary
+			b.TextSize = 10
+			b.ZIndex = 10
+			applyFont(b, "Bold")
+			b.Parent = exitAmmoBar
+			addCorner(b, 5)
+			exitAmmoBtns[opt.key] = b
+			table.insert(connections, b.Activated:Connect(function()
+				state.autoExitAmmoType = opt.key
+				refreshExitAmmoBtns()
+				configManager.save()
+			end))
+		end
+		refreshExitAmmoBtns()
+		table.insert(themeRefreshCallbacks, refreshExitAmmoBtns)
 
 		local extractStatusLabel = Instance.new("TextLabel")
-		extractStatusLabel.LayoutOrder = 8
+		extractStatusLabel.LayoutOrder = 10
 		extractStatusLabel.Size = UDim2.new(1, 0, 0, 16)
 		extractStatusLabel.BackgroundTransparency = 1
 		extractStatusLabel.Text = (currentZone == "Pran") and "Status: Ready" or "Status: Forest Only"
@@ -14764,6 +14883,8 @@ local function buildLeonHubUI()
 			exitPreBossSwitch.setValue(state.autoExitPreBoss)
 			exitBloodSwitch.setValue(state.autoExitOnBloodMoon)
 			exitSecondLifeSwitch.setValue(state.autoExitOnSecondLife)
+			exitAmmoSwitch.setValue(state.autoExitOnOutOfAmmo)
+			refreshExitAmmoBtns()
 		end)
 
 		local function getVariantColor(variantName)
