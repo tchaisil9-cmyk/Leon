@@ -1,18 +1,96 @@
-local SCRIPT_ID = "LeonHub_Script"
-local SCRIPT_VERSION = "v1.2"
-local env = (type(getgenv) == "function" and getgenv()) or _G
+local SCRIPT_VERSION = "v1.3"
+local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
+local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
+local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
 
--- ปิดและล้างการทำงานของรอบเก่าทั้งหมดก่อนหากรันซ้ำ
-if type(env[SCRIPT_ID]) == "table" and type(env[SCRIPT_ID].Cleanup) == "function" then
-	pcall(env[SCRIPT_ID].Cleanup)
+local function getRuntimeEnv()
+	if type(getgenv) == "function" then
+		local ok, e = pcall(getgenv)
+		if ok and type(e) == "table" then
+			return e
+		end
+	end
+	return nil
 end
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CollectionService = game:GetService("CollectionService")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local Lighting = game:GetService("Lighting")
+local runtimeEnv = getRuntimeEnv()
+
+local capGuard = {}
+do
+	local getId = (type(getthreadidentity) == "function" and getthreadidentity)
+		or (type(getidentity) == "function" and getidentity)
+		or (type(syn) == "table" and type(syn.get_thread_identity) == "function" and syn.get_thread_identity)
+		or nil
+	local setId = (type(setthreadidentity) == "function" and setthreadidentity)
+		or (type(setidentity) == "function" and setidentity)
+		or (type(syn) == "table" and type(syn.set_thread_identity) == "function" and syn.set_thread_identity)
+		or nil
+	local baseId = 8
+	if getId then
+		local okId, curId = pcall(getId)
+		if okId and type(curId) == "number" and curId >= 3 then
+			baseId = curId
+		end
+	end
+
+	function capGuard.restore()
+		if setId then
+			pcall(setId, baseId)
+		end
+	end
+
+	function capGuard.call(fn, ...)
+		if type(fn) ~= "function" then
+			return false, "not a function"
+		end
+		local results = table.pack(pcall(fn, ...))
+		if setId then
+			pcall(setId, baseId)
+		end
+		return table.unpack(results, 1, results.n)
+	end
+
+	function capGuard.req(mod)
+		if typeof(mod) ~= "Instance" then
+			return false, nil
+		end
+		local ok, res = pcall(require, mod)
+		if setId then
+			pcall(setId, baseId)
+		end
+		return ok, res
+	end
+end
+
+local function safeService(serviceName)
+	local svc = game:GetService(serviceName)
+	if type(cloneref) == "function" then
+		local ok, cloned = pcall(cloneref, svc)
+		if ok and cloned then
+			return cloned
+		end
+	end
+	return svc
+end
+
+local Players = safeService("Players")
+local ReplicatedStorage = safeService("ReplicatedStorage")
+local CollectionService = safeService("CollectionService")
+local RunService = safeService("RunService")
+local UserInputService = safeService("UserInputService")
+local Lighting = safeService("Lighting")
+
+local function genNodeName(prefix)
+	local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	local buf = table.create(12)
+	for i = 1, 12 do
+		local idx = math.random(1, #chars)
+		buf[i] = string.sub(chars, idx, idx)
+	end
+	return (prefix or "Obj_") .. table.concat(buf)
+end
+
+local RUN_TAG = genNodeName("RS_")
 
 -- รอเกมและ LocalPlayer โหลดเสร็จก่อน (แก้ปัญหามือถือบางเครื่องรันเร็วเกินไปแล้ว LocalPlayer เป็น nil)
 if not game:IsLoaded() then
@@ -25,23 +103,139 @@ while not localPlayer do
 end
 local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 15)
 
--- ลบ UI เก่าออกเผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
-if playerGui then
-	local oldGui = playerGui:FindFirstChild("LeonHub_UI")
-	if oldGui then oldGui:Destroy() end
-	local oldMarkers = playerGui:FindFirstChild("LeonHub_Markers")
-	if oldMarkers then oldMarkers:Destroy() end
+local cachedUiParent = nil
+local cachedRenderParent = nil
+
+local function isWritableCoreGui(coreGui)
+	if typeof(coreGui) ~= "Instance" then
+		return false
+	end
+	local okProbe = pcall(function()
+		local probe = Instance.new("Folder")
+		probe.Parent = coreGui
+		probe:Destroy()
+	end)
+	return okProbe == true
 end
-if type(gethui) == "function" then
+
+-- Container สำหรับวัตถุเรนเดอร์ 3D (เช่น HandleAdornment): ใช้ CoreGui ที่เขียนได้ หรือ fallback ไป PlayerGui
+local function getRenderableUiParent()
+	if typeof(cachedRenderParent) == "Instance" then
+		if cachedRenderParent == playerGui then
+			if playerGui and playerGui.Parent then
+				return playerGui
+			end
+		else
+			return cachedRenderParent
+		end
+	end
+	local okCore, coreGui = pcall(function()
+		return safeService("CoreGui")
+	end)
+	if okCore and isWritableCoreGui(coreGui) then
+		cachedRenderParent = coreGui
+		return cachedRenderParent
+	end
+	local pg = (playerGui and playerGui.Parent) and playerGui
+		or (localPlayer and (localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 15)))
+	if typeof(pg) == "Instance" then
+		playerGui = pg
+		cachedRenderParent = pg
+		return cachedRenderParent
+	end
+	return nil
+end
+
+-- Container สำหรับ UI หลักและ Marker: แคชผลลัพธ์ (gethui -> CoreGui -> PlayerGui)
+local function getUiRootParent()
+	if typeof(cachedUiParent) == "Instance" then
+		if cachedUiParent == playerGui then
+			if playerGui and playerGui.Parent then
+				return playerGui
+			end
+		else
+			return cachedUiParent
+		end
+	end
+	if type(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and typeof(hui) == "Instance" then
+			cachedUiParent = hui
+			return cachedUiParent
+		end
+	end
+	local renderParent = getRenderableUiParent()
+	if typeof(renderParent) == "Instance" then
+		cachedUiParent = renderParent
+		return cachedUiParent
+	end
+	return nil
+end
+
+local function attachToParentSafely(inst, preferRenderable)
+	if typeof(inst) ~= "Instance" then
+		return false
+	end
+	local target = preferRenderable and getRenderableUiParent() or getUiRootParent()
+	if typeof(target) == "Instance" then
+		local ok = pcall(function()
+			inst.Parent = target
+		end)
+		if ok and inst.Parent == target then
+			return true
+		end
+	end
+	local fallback = (playerGui and playerGui.Parent) and playerGui
+		or (localPlayer and localPlayer:FindFirstChildOfClass("PlayerGui"))
+	if typeof(fallback) == "Instance" and fallback ~= target then
+		local okFb = pcall(function()
+			inst.Parent = fallback
+		end)
+		if okFb and inst.Parent == fallback then
+			return true
+		end
+	end
+	return false
+end
+
+-- ปิดและล้างการทำงานของรอบเก่าทั้งหมดก่อนหากรันซ้ำ (เก็บเฉพาะใน getgenv ไม่ใช้ Global ปกติของเกม)
+if runtimeEnv and type(runtimeEnv[ENV_REGISTRY_KEY]) == "table" and type(runtimeEnv[ENV_REGISTRY_KEY].Cleanup) == "function" then
+	pcall(runtimeEnv[ENV_REGISTRY_KEY].Cleanup)
+else
+	local oldRelay = nil
 	pcall(function()
-		local hui = gethui()
-		if typeof(hui) == "Instance" then
-			local g = hui:FindFirstChild("LeonHub_UI")
-			if g then g:Destroy() end
-			local m = hui:FindFirstChild("LeonHub_Markers")
-			if m then m:Destroy() end
+		local container = getUiRootParent()
+		if typeof(container) == "Instance" then
+			local found = container:FindFirstChild(ENV_REGISTRY_KEY)
+			if found and found:IsA("BindableEvent") then
+				oldRelay = found
+			end
 		end
 	end)
+	if oldRelay then
+		pcall(function()
+			oldRelay:Fire()
+		end)
+		task.wait(0.05)
+		pcall(function()
+			if oldRelay.Parent then
+				oldRelay:Destroy()
+			end
+		end)
+	end
+end
+
+-- ล้าง UI เก่าค้างเผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
+local uiParentInit = getUiRootParent()
+for _, legacyName in ipairs({ "LeonHub_UI", "LeonHub_Markers" }) do
+	if playerGui then
+		local old = playerGui:FindFirstChild(legacyName)
+		if old then old:Destroy() end
+	end
+	if typeof(uiParentInit) == "Instance" and uiParentInit ~= playerGui then
+		local oldHui = uiParentInit:FindFirstChild(legacyName)
+		if oldHui then oldHui:Destroy() end
+	end
 end
 
 -- ตรวจจับโซนปัจจุบัน (Lobby vs Pran)
@@ -70,8 +264,8 @@ pcall(function()
 	local combat = systems and systems:FindFirstChild("Combat")
 	local swordConfigMod = combat and combat:FindFirstChild("SwordConfig")
 	if swordConfigMod then
-		local cfg = require(swordConfigMod)
-		if type(cfg) == "table" then
+		local okCfg, cfg = capGuard.req(swordConfigMod)
+		if okCfg and type(cfg) == "table" then
 			swordConfigTable = cfg
 			if type(cfg.Tools) == "table" then
 				swordToolsMap = cfg.Tools
@@ -87,7 +281,10 @@ pcall(function()
 	local mobile = systems and systems:FindFirstChild("Mobile")
 	local mod = mobile and mobile:FindFirstChild("MobileActions")
 	if mod then
-		mobileActions = require(mod)
+		local okMod, m = capGuard.req(mod)
+		if okMod and type(m) == "table" then
+			mobileActions = m
+		end
 	end
 end)
 
@@ -99,12 +296,12 @@ local function setGameSprinting(enabled)
 	if enabled then
 		if not isScriptSprinting then
 			isScriptSprinting = true
-			pcall(mobileActions.Fire, "Sprint", "Begin")
+			capGuard.call(mobileActions.Fire, "Sprint", "Begin")
 		end
 	else
 		if isScriptSprinting then
 			isScriptSprinting = false
-			pcall(mobileActions.Fire, "Sprint", "End")
+			capGuard.call(mobileActions.Fire, "Sprint", "End")
 		end
 	end
 end
@@ -113,7 +310,7 @@ local function triggerGameDash()
 	if not mobileActions or type(mobileActions.Fire) ~= "function" then
 		return
 	end
-	pcall(mobileActions.Fire, "Dash", "Begin")
+	capGuard.call(mobileActions.Fire, "Dash", "Begin")
 end
 
 -- โหลดค่า GachaConfig ของระบบ Perk (ถ้ามี)
@@ -131,8 +328,8 @@ pcall(function()
 	local gacha = perks and perks:FindFirstChild("Gacha")
 	local cfgMod = gacha and gacha:FindFirstChild("GachaConfig")
 	if cfgMod then
-		local cfg = require(cfgMod)
-		if type(cfg) == "table" then
+		local okCfg, cfg = capGuard.req(cfgMod)
+		if okCfg and type(cfg) == "table" then
 			if type(cfg.Cost) == "table" and tonumber(cfg.Cost.SoulOrbs) then
 				perkGachaCfg.SingleCost = tonumber(cfg.Cost.SoulOrbs)
 			end
@@ -169,6 +366,7 @@ local farmBusy = { monster = false, animal = false, dig = false, chop = false }
 local autoEatEngaged = false
 local sleepSystem = { isBusy = false }
 local forestNpcSystem = { isBusy = false }
+local soloGuard = { paused = false, triggered = false, statusText = "Standby" }
 local instanceToken = {}
 local state = {
 	activeTab = "Home",
@@ -624,6 +822,9 @@ local connections = {}
 local trackedMonsters = {} -- [Model] = { highlight = Highlight, conns = { RBXScriptConnection } }
 local trackedCampfires = {} -- [Instance] = { highlight = Highlight, billboard = BillboardGui, label = TextLabel, part = BasePart }
 local screenGui
+local markerGui
+local cleanupRelay
+local auraRingAdorn
 
 -- ==========================================
 -- หมวด Pran: ระบบเดินทะลุต้นไม้และหิน (เปิดอัตโนมัติใน Auto Farm ทุกอัน + ไม่ปิดพื้นดิน)
@@ -685,6 +886,9 @@ local function clearObstacleConns()
 end
 
 local function shouldPassObstacles()
+	if soloGuard.paused then
+		return false
+	end
 	if state.passObstaclesManual then
 		return true
 	end
@@ -1123,15 +1327,10 @@ local function applyMonsterESP(humanoid, containerFolder)
 		return
 	end
 
-	local existing = model:FindFirstChild("LeonHub_Highlight")
-	if existing then
-		existing:Destroy()
-	end
-
 	local boss = isBossMonster(model, humanoid, workspace:FindFirstChild("Ghosts"))
 
 	local highlight = Instance.new("Highlight")
-	highlight.Name = "LeonHub_Highlight"
+	highlight.Name = genNodeName("HL_")
 	highlight.FillColor = boss and Color3.fromRGB(255, 190, 0) or Color3.fromRGB(255, 55, 55)
 	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
 	highlight.FillTransparency = 0.55
@@ -1225,24 +1424,19 @@ do
 	local CAMPFIRE_FILL = Color3.fromRGB(255, 145, 35)
 	local CAMPFIRE_ACCENT = Color3.fromRGB(255, 235, 145)
 
-	local markerGui = nil
 	local cachedMarkers = {} -- array of { id, title, isTreehouse, pos, part, target, container, diamond, arrow, label }
 
 	local function ensureMarkerGui()
 		if markerGui and markerGui.Parent then
 			return markerGui
 		end
-		local existing = playerGui:FindFirstChild("LeonHub_Markers")
-		if existing then
-			existing:Destroy()
-		end
 		markerGui = Instance.new("ScreenGui")
-		markerGui.Name = "LeonHub_Markers"
+		markerGui.Name = genNodeName("SG_")
 		markerGui.ResetOnSpawn = false
 		markerGui.IgnoreGuiInset = true
 		markerGui.DisplayOrder = 4
 		markerGui.Enabled = state.campfireESP
-		markerGui.Parent = playerGui
+		attachToParentSafely(markerGui, false)
 		return markerGui
 	end
 
@@ -1252,7 +1446,7 @@ do
 		local accentCol = entry.isTreehouse and TREEHOUSE_ACCENT or CAMPFIRE_ACCENT
 
 		local holder = Instance.new("Frame")
-		holder.Name = "Marker_" .. tostring(entry.id)
+		holder.Name = genNodeName("UI_")
 		holder.Size = UDim2.fromOffset(120, 44)
 		holder.AnchorPoint = Vector2.new(0.5, 0.5)
 		holder.BackgroundTransparency = 1
@@ -1260,7 +1454,7 @@ do
 		holder.Parent = gui
 
 		local diamond = Instance.new("Frame")
-		diamond.Name = "Diamond"
+		diamond.Name = genNodeName("UI_")
 		diamond.Size = UDim2.fromOffset(12, 12)
 		diamond.Position = UDim2.fromScale(0.5, 0.34)
 		diamond.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1275,7 +1469,7 @@ do
 		stroke.Parent = diamond
 
 		local arrow = Instance.new("TextLabel")
-		arrow.Name = "Arrow"
+		arrow.Name = genNodeName("UI_")
 		arrow.Size = UDim2.fromOffset(14, 14)
 		arrow.Position = UDim2.fromScale(0.5, 0.02)
 		arrow.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1289,7 +1483,7 @@ do
 		arrow.Parent = holder
 
 		local label = Instance.new("TextLabel")
-		label.Name = "Label"
+		label.Name = genNodeName("UI_")
 		label.Size = UDim2.new(1, 0, 0, 16)
 		label.Position = UDim2.new(0, 0, 0.58, 0)
 		label.BackgroundTransparency = 1
@@ -1424,12 +1618,12 @@ do
 		if currentZone == "Pran" then
 			registerCachedMarker(TREEHOUSE_POS, "Treehouse", true, nil, nil)
 		end
-		RunService:BindToRenderStep(SCRIPT_ID .. "_Markers", Enum.RenderPriority.Camera.Value + 5, campfireMarkers.updateRender)
+		RunService:BindToRenderStep(RUN_TAG .. "_Markers", Enum.RenderPriority.Camera.Value + 5, campfireMarkers.updateRender)
 	end
 
 	function campfireMarkers.cleanup()
 		pcall(function()
-			RunService:UnbindFromRenderStep(SCRIPT_ID .. "_Markers")
+			RunService:UnbindFromRenderStep(RUN_TAG .. "_Markers")
 		end)
 		table.clear(cachedMarkers)
 		if markerGui and markerGui.Parent then
@@ -1477,7 +1671,7 @@ do
 			return true
 		end
 		local lower = string.lower(model.Name)
-		if lower == "viewmodel" or string.find(lower, "preta", 1, true) or string.find(lower, "saming", 1, true) then
+		if lower == "viewmodel" or lower == "monkoutfit_r6" or string.find(lower, "preta", 1, true) or string.find(lower, "saming", 1, true) then
 			return true
 		end
 		local p = model.Parent
@@ -1553,7 +1747,7 @@ do
 		color = color or Color3.fromRGB(56, 189, 248)
 
 		local hl = Instance.new("Highlight")
-		hl.Name = "LeonHub_NpcHL"
+		hl.Name = genNodeName("HL_")
 		hl.FillColor = color
 		hl.OutlineColor = Color3.new(1, 1, 1)
 		hl.FillTransparency = 0.55
@@ -1564,7 +1758,7 @@ do
 		hl.Parent = model
 
 		local bb = Instance.new("BillboardGui")
-		bb.Name = "LeonHub_NpcBB"
+		bb.Name = genNodeName("BB_")
 		bb.Adornee = root
 		bb.Size = UDim2.fromOffset(170, 26)
 		bb.StudsOffset = Vector3.new(0, 3.6, 0)
@@ -1788,13 +1982,8 @@ local function applyCampfireESP(target, customTitle)
 		or (customTitle == "Treehouse")
 		or (customTitle == "Tree Campfire")
 
-	local oldHL = target:FindFirstChild("CampfireESP_Highlight")
-	if oldHL then oldHL:Destroy() end
-	local oldBB = anchor:FindFirstChild("CampfireESP_Tag")
-	if oldBB then oldBB:Destroy() end
-
 	local highlight = Instance.new("Highlight")
-	highlight.Name = "CampfireESP_Highlight"
+	highlight.Name = genNodeName("HL_")
 	highlight.FillColor = isTreehouse and Color3.fromRGB(110, 225, 245) or Color3.fromRGB(255, 140, 20)
 	highlight.OutlineColor = isTreehouse and Color3.fromRGB(255, 215, 95) or Color3.fromRGB(255, 240, 140)
 	highlight.FillTransparency = 0.45
@@ -1949,10 +2138,10 @@ local setChaseDriveTarget
 do
 	local chaseDriveTarget = nil
 	local chaseDriveUntil = 0
-	local CHASE_MOVE_STEP = SCRIPT_ID .. "_ChaseMove"
+	local CHASE_MOVE_STEP = RUN_TAG .. "_ChaseMove"
 
 	setChaseDriveTarget = function(destPos, holdSec)
-		if destPos then
+		if destPos and not soloGuard.paused then
 			chaseDriveTarget = destPos
 			chaseDriveUntil = os.clock() + (holdSec or 0.35)
 		else
@@ -1964,6 +2153,11 @@ do
 	RunService:BindToRenderStep(CHASE_MOVE_STEP, Enum.RenderPriority.Character.Value + 4, function()
 		if not isRunning then
 			pcall(function() RunService:UnbindFromRenderStep(CHASE_MOVE_STEP) end)
+			return
+		end
+		if soloGuard.paused then
+			chaseDriveTarget = nil
+			chaseDriveUntil = 0
 			return
 		end
 		if not chaseDriveTarget or os.clock() > chaseDriveUntil then
@@ -2089,6 +2283,10 @@ do
 
 	-- อัปเดตการวิ่ง + กระโดดข้ามขอบพื้น + สลับจังหวะสปรินต์ร่วมกันทุก Auto Farm (กันโดนดึงกลับระยะไกล)
 	stepChaseMovement = function(ctx, char, myHum, myRoot, targetPos, leadVel, stopDist)
+		if soloGuard.paused then
+			stopAutoFarmMovement()
+			return (targetPos - myRoot.Position).Magnitude, 0, false
+		end
 		local now = os.clock()
 		local myPos = myRoot.Position
 
@@ -2308,7 +2506,10 @@ do
 		local combat = systems and systems:FindFirstChild("Combat")
 		local mod = combat and combat:FindFirstChild("GunConfig")
 		if mod then
-			gunConfigMod = require(mod)
+			local okMod, loaded = capGuard.req(mod)
+			if okMod and type(loaded) == "table" then
+				gunConfigMod = loaded
+			end
 		end
 	end)
 
@@ -2354,7 +2555,7 @@ do
 			return nil
 		end
 		if gunConfigMod and type(gunConfigMod.For) == "function" then
-			local ok, cfg = pcall(gunConfigMod.For, toolName)
+			local ok, cfg = capGuard.call(gunConfigMod.For, toolName)
 			if ok and type(cfg) == "table" then
 				return cfg
 			end
@@ -2521,6 +2722,10 @@ do
 	end
 
 	function gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, targetModel, targetRoot, isMonster, labelName)
+		if soloGuard.paused then
+			stopAutoFarmMovement()
+			return "paused", 0, false, nil
+		end
 		local now = os.clock()
 		local isDuo = gunCombat.isDuoGun(tool)
 		local mag, reserve, cfg = gunCombat.getAmmoStatus(tool)
@@ -2774,7 +2979,7 @@ do
 		end
 		if swordConfigTable[lockedField] == true then
 			if type(swordConfigTable.DuoAllowed) == "function" then
-				local ok, allowed = pcall(swordConfigTable.DuoAllowed, localPlayer, keyName)
+				local ok, allowed = capGuard.call(swordConfigTable.DuoAllowed, localPlayer, keyName)
 				return ok and allowed == true
 			end
 			return false
@@ -2787,7 +2992,7 @@ do
 			return false
 		end
 		if swordConfigTable and type(swordConfigTable.SkillUnlocked) == "function" then
-			local ok, res = pcall(swordConfigTable.SkillUnlocked, tool)
+			local ok, res = capGuard.call(swordConfigTable.SkillUnlocked, tool)
 			if ok then
 				return res == true
 			end
@@ -2824,21 +3029,21 @@ do
 				and isSwordSkillZUnlocked(tool)
 				and checkSkillCooldownReady(char, tool, "DuoSwordSkillReadyAt", false)
 			then
-				pcall(mobileActions.Fire, "Skill", "Begin")
+				capGuard.call(mobileActions.Fire, "Skill", "Begin")
 				firedKey = "Z"
 			elseif now >= (ctx.skillLocalCD.X or 0)
 				and (swordConfigTable and swordConfigTable.DuoSpin ~= nil)
 				and isDuoExtraSkillUnlocked("X", "DuoSpinLocked")
 				and checkSkillCooldownReady(char, tool, "DuoSpinReadyAt", false)
 			then
-				pcall(mobileActions.Fire, "SkillX", "Toggle")
+				capGuard.call(mobileActions.Fire, "SkillX", "Toggle")
 				firedKey = "X"
 			elseif now >= (ctx.skillLocalCD.C or 0)
 				and (swordConfigTable and swordConfigTable.DuoV ~= nil)
 				and isDuoExtraSkillUnlocked("C", "DuoVLocked")
 				and checkSkillCooldownReady(char, tool, "DuoVReadyAt", false)
 			then
-				pcall(mobileActions.Fire, "SkillC", "Begin")
+				capGuard.call(mobileActions.Fire, "SkillC", "Begin")
 				firedKey = "C"
 			end
 		elseif hasAkom then
@@ -2848,13 +3053,13 @@ do
 			if now >= (ctx.skillLocalCD.Z or 0)
 				and checkSkillCooldownReady(char, tool, "AkomSkillReadyAt", true)
 			then
-				pcall(mobileActions.Fire, "Skill", "Begin")
+				capGuard.call(mobileActions.Fire, "Skill", "Begin")
 				firedKey = "Z"
 			elseif now >= (ctx.skillLocalCD.X or 0)
 				and not barrierActive
 				and checkSkillCooldownReady(char, tool, "AkomSkill2ReadyAt", true)
 			then
-				pcall(mobileActions.Fire, "SkillX", "Toggle")
+				capGuard.call(mobileActions.Fire, "SkillX", "Toggle")
 				firedKey = "X"
 			end
 		else
@@ -2863,7 +3068,7 @@ do
 				and isSwordSkillZUnlocked(tool)
 				and checkSkillCooldownReady(char, tool, "SwordSkillReadyAt", false)
 			then
-				pcall(mobileActions.Fire, "Skill", "Begin")
+				capGuard.call(mobileActions.Fire, "Skill", "Begin")
 				firedKey = "Z"
 			end
 		end
@@ -3185,7 +3390,7 @@ local function startAutoFarmAnimalsLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if currentZone ~= "Pran" or not state.autoFarmAnimals then
+			if currentZone ~= "Pran" or not state.autoFarmAnimals or soloGuard.paused then
 				farmBusy.animal = false
 				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
@@ -3485,7 +3690,7 @@ local function startAutoFarmMonstersLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if currentZone ~= "Pran" or not state.autoFarmMonsters then
+			if currentZone ~= "Pran" or not state.autoFarmMonsters or soloGuard.paused then
 				farmBusy.monster = false
 				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
@@ -3720,7 +3925,7 @@ local function startAutoFarmBossesLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if currentZone ~= "Pran" or not state.autoFarmBosses then
+			if currentZone ~= "Pran" or not state.autoFarmBosses or soloGuard.paused then
 				bossFarmEngaged = false
 				task.wait(currentZone ~= "Pran" and 1 or 0.2)
 				continue
@@ -3956,7 +4161,7 @@ local function startMonsterKillAuraLoop()
 		end
 
 		while isRunning do
-			if not state.killAura then
+			if not state.killAura or soloGuard.paused then
 				killAuraEngaged = false
 				lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
 				lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
@@ -4419,9 +4624,29 @@ local function findPromptInTarget(targetKey, sitePos, allowDisabled)
 			return bestPrompt
 		end
 
+		local function searchWorkspaceDirectDigSites()
+			local bestPrompt, bestDist = nil, 16
+			for _, child in ipairs(workspace:GetChildren()) do
+				if child:IsA("Model") and string.find(string.lower(child.Name), "digsite", 1, true) then
+					local foundP = searchIn(child)
+					if foundP then
+						local pPos = getPromptWorldPos(foundP)
+						if pPos then
+							local dist = (pPos - sitePos).Magnitude
+							if dist < bestDist then
+								bestDist = dist
+								bestPrompt = foundP
+							end
+						end
+					end
+				end
+			end
+			return bestPrompt
+		end
+
 		local found = searchIn(workspace:FindFirstChild("LocalDigSites"))
 			or searchIn(workspace:FindFirstChild("DigSites"))
-			or searchIn(workspace)
+			or searchWorkspaceDirectDigSites()
 		if found then
 			return found
 		end
@@ -4465,13 +4690,15 @@ local function findNearestDigTarget(myPos, skipUntilMap)
 		end
 	end
 
-	-- สแกนเฉพาะโฟลเดอร์จุดขุดก่อนเพื่อลดภาระ CPU บนมือถือ แล้วค่อย fallback เป็น workspace ถ้ายังไม่เจอ
+	-- สแกนเฉพาะโฟลเดอร์จุดขุดและโมเดล DigSite ระดับบนก่อน (เลี่ยงการสแกน workspace:GetDescendants() ทั้งแมพที่กิน CPU สูง)
 	local digFolder = workspace:FindFirstChild("DigSites")
 	local localDigFolder = workspace:FindFirstChild("LocalDigSites")
 	if digFolder then scanContainer(digFolder) end
 	if localDigFolder then scanContainer(localDigFolder) end
-	if not bestPrompt then
-		scanContainer(workspace)
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child:IsA("Model") and string.find(string.lower(child.Name), "digsite", 1, true) then
+			scanContainer(child)
+		end
 	end
 
 	return bestTarget, bestPrompt, bestPos
@@ -4596,7 +4823,7 @@ local function startAutoDigChestsLoop()
 
 	task.spawn(function()
 		while isRunning do
-			if currentZone ~= "Pran" or not state.autoDigChests then
+			if currentZone ~= "Pran" or not state.autoDigChests or soloGuard.paused then
 				farmBusy.dig = false
 				activeDigTarget = nil
 				activeDigPos = nil
@@ -4935,8 +5162,8 @@ do
 		local perks = systems and systems:FindFirstChild("Perks")
 		local catMod = perks and perks:FindFirstChild("Catalog")
 		if not catMod then return end
-		local cat = require(catMod)
-		if type(cat) ~= "table" or type(cat.Definitions) ~= "table" then return end
+		local okCat, cat = capGuard.req(catMod)
+		if not okCat or type(cat) ~= "table" or type(cat.Definitions) ~= "table" then return end
 		local ids = (type(cat.Order) == "table" and #cat.Order > 0) and cat.Order or nil
 		if not ids then
 			ids = {}
@@ -5074,8 +5301,8 @@ do
 		local shopFolder = systems and systems:FindFirstChild("Shop")
 		local cfgMod = shopFolder and shopFolder:FindFirstChild("ShopConfig")
 		if cfgMod then
-			local cfg = require(cfgMod)
-			if type(cfg) == "table" then
+			local okCfg, cfg = capGuard.req(cfgMod)
+			if okCfg and type(cfg) == "table" then
 				if type(cfg.NpcTag) == "string" then shopNpcTag = cfg.NpcTag end
 				if tonumber(cfg.MaxDistance) then shopMaxDist = tonumber(cfg.MaxDistance) end
 				if type(cfg.Items) == "table" then
@@ -5655,7 +5882,7 @@ do
 		if mode == "Ore" then
 			local isStoneCfg = false
 			if swordConfigTable and type(swordConfigTable.IsStone) == "function" then
-				local okS, resS = pcall(swordConfigTable.IsStone, inst)
+				local okS, resS = capGuard.call(swordConfigTable.IsStone, inst)
 				if okS and resS == true then
 					isStoneCfg = true
 				end
@@ -5666,7 +5893,7 @@ do
 			if not string.find(lname, "branch") and not string.find(lname, "twig") and not string.find(lname, "leaf") then
 				local isWoodCfg = false
 				if swordConfigTable and type(swordConfigTable.IsWood) == "function" then
-					local okW, resW = pcall(swordConfigTable.IsWood, inst)
+					local okW, resW = capGuard.call(swordConfigTable.IsWood, inst)
 					if okW and resW == true then
 						isWoodCfg = true
 					end
@@ -5856,7 +6083,7 @@ do
 				local myHum = char and char:FindFirstChildOfClass("Humanoid")
 				local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-				if not myHum or myHum.Health <= 0 or not myRoot or isCharacterPossessed() then
+				if not myHum or myHum.Health <= 0 or not myRoot or isCharacterPossessed() or soloGuard.paused then
 					setGameSprinting(false)
 					task.wait(0.25)
 					continue
@@ -6561,7 +6788,10 @@ do
 		local crafting = systems and systems:FindFirstChild("Crafting")
 		local rc = crafting and crafting:FindFirstChild("RoastConfig")
 		if rc then
-			roastConfig = require(rc)
+			local okRc, loaded = capGuard.req(rc)
+			if okRc and type(loaded) == "table" then
+				roastConfig = loaded
+			end
 		end
 	end)
 
@@ -6644,7 +6874,7 @@ do
 
 	local function closeRoastPickerGui()
 		for _, g in ipairs(playerGui:GetChildren()) do
-			if g:IsA("ScreenGui") and g.Name ~= "LeonHub_UI" and g.Name ~= "LeonHub_Markers" then
+			if g:IsA("ScreenGui") and g ~= screenGui and g ~= markerGui then
 				for _, d in ipairs(g:GetDescendants()) do
 					if d:IsA("TextLabel") and d.Text == "ROAST WHICH MEAT?" then
 						pcall(function()
@@ -6730,14 +6960,25 @@ do
 				if spot and spot.Parent then
 					local now = os.clock()
 					local sides = tonumber(roastConfig.Sides) or 2
-					local facingSide = (type(roastConfig.FacingSide) == "function")
-						and roastConfig.FacingSide(spot:GetAttribute("RoastAngle") or 0) or 1
+					local facingSide = 1
+					if type(roastConfig.FacingSide) == "function" then
+						local okF, fs = capGuard.call(roastConfig.FacingSide, spot:GetAttribute("RoastAngle") or 0)
+						if okF and tonumber(fs) then facingSide = tonumber(fs) end
+					end
 					local heats = {}
 					for i = 1, sides do
 						heats[i] = tonumber(spot:GetAttribute("RoastHeat" .. i)) or 0
 					end
-					local result = (type(roastConfig.Result) == "function") and roastConfig.Result(heats) or nil
-					local facingState = (type(roastConfig.SideState) == "function") and roastConfig.SideState(heats[facingSide] or 0) or "Raw"
+					local result = nil
+					if type(roastConfig.Result) == "function" then
+						local okR, r = capGuard.call(roastConfig.Result, heats)
+						if okR then result = r end
+					end
+					local facingState = "Raw"
+					if type(roastConfig.SideState) == "function" then
+						local okSt, st = capGuard.call(roastConfig.SideState, heats[facingSide] or 0)
+						if okSt and type(st) == "string" then facingState = st end
+					end
 					local spName = tostring(spot:GetAttribute("RoastSpecies") or "Meat")
 					local bCnt = math.max(1, tonumber(spot:GetAttribute("RoastCount")) or currentBatchSize)
 
@@ -6839,12 +7080,18 @@ do
 		local worldFolder = systems and systems:FindFirstChild("World")
 		local wc = worldFolder and worldFolder:FindFirstChild("WorldConfig")
 		if wc then
-			worldConfig = require(wc)
+			local okWc, loaded = capGuard.req(wc)
+			if okWc and type(loaded) == "table" then
+				worldConfig = loaded
+			end
 		end
 		local ghosts = systems and systems:FindFirstChild("Ghosts")
 		local gsc = ghosts and ghosts:FindFirstChild("GhostSpawnConfig")
 		if gsc then
-			ghostSpawnConfig = require(gsc)
+			local okGsc, loaded = capGuard.req(gsc)
+			if okGsc and type(loaded) == "table" then
+				ghostSpawnConfig = loaded
+			end
 		end
 	end)
 
@@ -6972,7 +7219,7 @@ do
 
 	local function getBossForDay(dayNum)
 		if ghostSpawnConfig and type(ghostSpawnConfig.BossFor) == "function" then
-			local ok, bossName = pcall(ghostSpawnConfig.BossFor, dayNum)
+			local ok, bossName = capGuard.call(ghostSpawnConfig.BossFor, dayNum)
 			if ok and type(bossName) == "string" and bossName ~= "" then
 				return bossName
 			end
@@ -7037,13 +7284,15 @@ do
 		local dayMin = (wf and tonumber(wf:GetAttribute("DayMin"))) or 4
 		local nightMin = (wf and tonumber(wf:GetAttribute("NightMin"))) or 3
 		local dayVariant = (wf and wf:GetAttribute("DayVariant")) or "Clear"
-		local nightVariant = (wf and wf:GetAttribute("NightVariant")) or "Normal"
+		local rawNightVariant = (wf and wf:GetAttribute("NightVariant")) or "Normal"
+		local isBloodMoon = (wf and wf:GetAttribute("BloodMoon") == true) or (tostring(rawNightVariant) == "BloodMoon")
+		local nightVariant = isBloodMoon and "BloodMoon" or rawNightVariant
 
 		local dawn = (worldConfig and tonumber(worldConfig.Dawn)) or 6
 		local dusk = (worldConfig and tonumber(worldConfig.Dusk)) or 18
 		local hour = dawn
 		if wf and worldConfig and type(worldConfig.Now) == "function" then
-			local ok, h = pcall(worldConfig.Now, wf)
+			local ok, h = capGuard.call(worldConfig.Now, wf)
 			if ok and tonumber(h) then
 				hour = tonumber(h)
 			end
@@ -7091,6 +7340,7 @@ do
 			secondsToTransition = secLeft,
 			dayVariant = tostring(dayVariant),
 			nightVariant = tostring(nightVariant),
+			bloodMoon = isBloodMoon == true,
 			tonightBoss = tonightBoss,
 			nextBossDay = nextBossDay,
 			nextBossName = nextBossName,
@@ -7151,7 +7401,7 @@ do
 		end
 
 		if state.autoExitOnBloodMoon then
-			if snap.nightVariant == "BloodMoon" and (not snap.isDay or snap.secondsToTransition <= 30) then
+			if (snap.bloodMoon == true or snap.nightVariant == "BloodMoon") and (not snap.isDay or snap.secondsToTransition <= 30) then
 				return "BloodMoon Detected"
 			end
 		end
@@ -7170,6 +7420,21 @@ do
 		end
 
 		return nil
+	end
+
+	function worldSystem.requestExitVoteNow()
+		local ev = getExitVoteRemote()
+		if not ev then
+			return false, exitVoteState
+		end
+		pcall(function()
+			ev:FireServer("Vote")
+		end)
+		return true, exitVoteState
+	end
+
+	function worldSystem.getExitVoteState()
+		return exitVoteState
 	end
 
 	function worldSystem.startAll()
@@ -7191,7 +7456,7 @@ do
 				end
 				if desc:IsA("TextLabel") then
 					local sg = desc:FindFirstAncestorOfClass("ScreenGui")
-					if sg and (sg.Name == "LeonHub_UI" or sg.Name == "LeonHub_Markers" or string.find(sg.Name, "LeonHub", 1, true) or string.find(sg.Name, "Pran", 1, true)) then
+					if sg and (sg == screenGui or sg == markerGui) then
 						return
 					end
 					local txt = string.lower(tostring(desc.Text or ""))
@@ -7264,12 +7529,11 @@ do
 	local MAX_SLEEPS_PER_RUN = 4
 	local sleepRun = { jobId = game.JobId, count = 0, limitReached = false, lastCountedAt = 0 }
 	pcall(function()
-		local env = (type(getgenv) == "function" and getgenv()) or _G
-		if type(env) == "table" then
-			if type(env.LeonHub_SleepRun) == "table" and env.LeonHub_SleepRun.jobId == game.JobId then
-				sleepRun = env.LeonHub_SleepRun
+		if type(runtimeEnv) == "table" then
+			if type(runtimeEnv[ENV_SLEEPRUN_KEY]) == "table" and runtimeEnv[ENV_SLEEPRUN_KEY].jobId == game.JobId then
+				sleepRun = runtimeEnv[ENV_SLEEPRUN_KEY]
 			else
-				env.LeonHub_SleepRun = sleepRun
+				runtimeEnv[ENV_SLEEPRUN_KEY] = sleepRun
 			end
 		end
 	end)
@@ -7385,7 +7649,7 @@ do
 		return char, myHum, myRoot
 	end
 
-	local LADDER_STEP_NAME = SCRIPT_ID .. "_LadderClimb"
+	local LADDER_STEP_NAME = RUN_TAG .. "_LadderClimb"
 
 	local function setLadderClimbDrive(dir)
 		pcall(function()
@@ -9142,6 +9406,16 @@ do
 	end)
 
 	local isTeleporting = false
+	local rejoinSuppressed = false
+
+	function antiAfkRejoin.suppressAutoRejoin()
+		rejoinSuppressed = true
+		state.autoRejoin = false
+	end
+
+	function antiAfkRejoin.isSuppressed()
+		return rejoinSuppressed == true
+	end
 
 	local function tryQueueReload()
 		local queueFn = (type(queue_on_teleport) == "function" and queue_on_teleport)
@@ -9152,10 +9426,14 @@ do
 			return
 		end
 		local code = nil
-		if type(env.LeonHub_ReloadCode) == "string" and #env.LeonHub_ReloadCode > 0 then
-			code = env.LeonHub_ReloadCode
+		if runtimeEnv and type(runtimeEnv[ENV_RELOAD_KEY]) == "string" and #runtimeEnv[ENV_RELOAD_KEY] > 0 then
+			code = runtimeEnv[ENV_RELOAD_KEY]
+		elseif runtimeEnv and type(runtimeEnv.LeonHub_ReloadCode) == "string" and #runtimeEnv.LeonHub_ReloadCode > 0 then
+			code = runtimeEnv.LeonHub_ReloadCode
 		elseif type(readfile) == "function" then
 			local candidates = {
+				"Leon_Hub_v3.luau",
+				"LeonHub/Leon_Hub_v3.luau",
 				"LeonHub/loader.lua",
 				"LeonHub/loader.luau",
 				"LeonHub/main.lua",
@@ -9181,6 +9459,9 @@ do
 	end
 
 	function antiAfkRejoin.rejoinToLobby(reason, statusCallback)
+		if rejoinSuppressed and reason ~= "Manual" then
+			return false
+		end
 		if isTeleporting then
 			return false
 		end
@@ -9229,7 +9510,7 @@ do
 		-- 2. Auto Rejoin เมื่อเกิด Error/Disconnect ผ่าน GuiService.ErrorMessageChanged
 		pcall(function()
 			local errConn = GuiService.ErrorMessageChanged:Connect(function()
-				if not isRunning or not state.autoRejoin then
+				if not isRunning or not state.autoRejoin or rejoinSuppressed then
 					return
 				end
 				local okMsg, msg = pcall(function()
@@ -9237,7 +9518,7 @@ do
 				end)
 				if okMsg and type(msg) == "string" and msg ~= "" then
 					task.delay(0.5, function()
-						if isRunning and state.autoRejoin then
+						if isRunning and state.autoRejoin and not rejoinSuppressed then
 							antiAfkRejoin.rejoinToLobby("GuiError")
 						end
 					end)
@@ -9252,12 +9533,12 @@ do
 			local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
 			if overlay then
 				local promptConn = overlay.ChildAdded:Connect(function(child)
-					if not isRunning or not state.autoRejoin then
+					if not isRunning or not state.autoRejoin or rejoinSuppressed then
 						return
 					end
 					if child and (child.Name == "ErrorPrompt" or string.find(string.lower(tostring(child.Name)), "error", 1, true)) then
 						task.delay(0.5, function()
-							if isRunning and state.autoRejoin then
+							if isRunning and state.autoRejoin and not rejoinSuppressed then
 								antiAfkRejoin.rejoinToLobby("ErrorPrompt")
 							end
 						end)
@@ -9274,15 +9555,183 @@ do
 					return
 				end
 				isTeleporting = false
-				if isRunning and state.autoRejoin then
+				if isRunning and state.autoRejoin and not rejoinSuppressed then
 					task.delay(3, function()
-						if isRunning and state.autoRejoin then
+						if isRunning and state.autoRejoin and not rejoinSuppressed then
 							antiAfkRejoin.rejoinToLobby("RetryTeleport")
 						end
 					end)
 				end
 			end)
 			table.insert(connections, failConn)
+		end)
+	end
+end
+
+-- ==========================================
+-- ระบบกันคนเข้าห้องป่า (Solo Guard — ทำงานเบื้องหลังอัตโนมัติเฉพาะโซนป่า)
+-- ==========================================
+do
+	soloGuard.paused = false
+	soloGuard.triggered = false
+	soloGuard.statusText = (currentZone == "Pran") and "Armed (Forest • 1/1 Solo)" or "Standby (Lobby • Safe)"
+	soloGuard.onDisableAutoJoinUI = nil
+	soloGuard.onDisableAutoRejoinUI = nil
+	soloGuard.onStatusUpdated = nil
+
+	local function setSoloStatus(msg)
+		soloGuard.statusText = msg
+		if type(soloGuard.onStatusUpdated) == "function" then
+			pcall(soloGuard.onStatusUpdated, msg)
+		end
+		if setPranStatus then
+			setPranStatus("Solo Guard: " .. tostring(msg), Color3.fromRGB(248, 113, 113))
+		end
+	end
+
+	local function restoreAllObstacleCollisionsNow()
+		pcall(syncPassObstacles)
+		-- คืนค่าการชนทุกชิ้นทันทีแบบ synchronous เผื่อยังมีชิ้นส่วนที่ปิดค้างอยู่
+		for part in pairs(disabledObstacleParts) do
+			if part and part.Parent and part:IsA("BasePart") then
+				part.CanCollide = true
+			end
+			disabledObstacleParts[part] = nil
+		end
+		obstaclesCurrentlyDisabled = false
+	end
+
+	function soloGuard.trigger(reason, isManualTest)
+		if soloGuard.triggered then
+			return false
+		end
+		if not isManualTest and currentZone ~= "Pran" then
+			return false
+		end
+
+		soloGuard.triggered = true
+		soloGuard.paused = true
+
+		-- 1) พักบอตให้ตัวละครหยุดยืนนิ่ง + คืนค่าการชนต้นไม้/หินทันที โดยไม่ปิดสวิตช์ Auto Farm / Kill Aura
+		killAuraEngaged = false
+		bossFarmEngaged = false
+		pcall(stopAutoFarmMovement)
+		if type(sleepSystem.stopManual) == "function" then
+			pcall(sleepSystem.stopManual)
+		end
+		if type(forestNpcSystem.stopManual) == "function" then
+			pcall(forestNpcSystem.stopManual)
+		end
+		restoreAllObstacleCollisionsNow()
+		pcall(restoreShiftLockAfterFarm)
+
+		local ch = localPlayer.Character
+		local myHum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local myRoot = ch and ch:FindFirstChild("HumanoidRootPart")
+		if myHum and myHum.Parent then
+			myHum:Move(Vector3.zero, false)
+			if myRoot and myRoot.Parent then
+				myHum:MoveTo(myRoot.Position)
+			end
+		end
+
+		-- 2) ปิด Auto Join Forest และ Auto Rejoin + อัปเดต UI + บันทึก Config + ล็อกไม่ให้ Auto Rejoin ดึงกลับหลังเตะตัวเอง
+		state.autoJoinForest = false
+		state.autoRejoin = false
+		antiAfkRejoin.suppressAutoRejoin()
+		if type(soloGuard.onDisableAutoJoinUI) == "function" then
+			pcall(soloGuard.onDisableAutoJoinUI)
+		end
+		if type(soloGuard.onDisableAutoRejoinUI) == "function" then
+			pcall(soloGuard.onDisableAutoRejoinUI)
+		end
+		pcall(configManager.save)
+
+		setSoloStatus(string.format("Triggered (%s) — Voting Exit...", tostring(reason or "PlayerDetected")))
+
+		-- 3) โหวตออกประตูกลับล็อบบี้ก่อน ถ้าออกไม่ได้ (เช่น ต้องใช้โหวต > 1 คน หรือเกิน ~1.8 วิแล้วยังไม่เริ่มออก) -> Kick ตัวเองทันที
+		task.spawn(function()
+			local startedLeaving = false
+			if currentZone == "Pran" then
+				local fired, evState = worldSystem.requestExitVoteNow()
+				if fired then
+					local deadline = os.clock() + 1.85
+					while isRunning and os.clock() < deadline do
+						local cur = worldSystem.getExitVoteState()
+						if type(cur) == "table" then
+							if cur.leaving == true then
+								startedLeaving = true
+								break
+							end
+							-- ถ้าต้องใช้คนโหวตมากกว่า 1 คน หรือประตูปิดอยู่ และเรากดโหวตไปแล้วแต่ยังไม่ครบ -> ไม่ต้องรอจนหมดเวลา
+							if cur.voted == true and (tonumber(cur.need) or 1) > 1 and (tonumber(cur.votes) or 0) < (tonumber(cur.need) or 1) then
+								task.wait(0.35)
+								local cur2 = worldSystem.getExitVoteState()
+								if type(cur2) == "table" and cur2.leaving == true then
+									startedLeaving = true
+								end
+								break
+							end
+						end
+						task.wait(0.1)
+					end
+				end
+			else
+				-- กรณีกดปุ่ม Test ใน Lobby: หน่วงให้เห็นสถานะปิด Auto Join/Rejoin + เซฟ Config แล้ว Kick ทดสอบ
+				task.wait(1.0)
+			end
+
+			if startedLeaving then
+				setSoloStatus("Exit Vote Accepted — Returning to Lobby")
+				return
+			end
+
+			setSoloStatus("Kicking self: Dev ลงหัว")
+			pcall(function()
+				localPlayer:Kick("Dev ลงหัว")
+			end)
+		end)
+
+		return true
+	end
+
+	function soloGuard.start()
+		if currentZone ~= "Pran" then
+			soloGuard.statusText = "Standby (Lobby • Safe)"
+			return
+		end
+
+		soloGuard.statusText = "Armed (Forest • Solo Guard)"
+
+		local function checkOtherPlayers(triggerSource)
+			if not isRunning or currentZone ~= "Pran" or soloGuard.triggered then
+				return
+			end
+			local list = Players:GetPlayers()
+			if #list > 1 then
+				soloGuard.trigger(triggerSource or ("Players=" .. tostring(#list)), false)
+			end
+		end
+
+		-- เช็กทันทีเมื่อเริ่มรันในโซนป่า
+		checkOtherPlayers("InitialCheck")
+
+		-- ดักจับทันทีเมื่อมีผู้เล่นอื่นเข้าห้องป่า
+		table.insert(connections, Players.PlayerAdded:Connect(function(plr)
+			if not isRunning or currentZone ~= "Pran" or soloGuard.triggered then
+				return
+			end
+			if plr ~= localPlayer then
+				soloGuard.trigger("PlayerJoined:" .. tostring(plr.Name), false)
+			end
+		end))
+
+		-- ลูปเช็กสำรองทุก 0.5 วินาที (เฉพาะโซนป่า)
+		task.spawn(function()
+			while isRunning and currentZone == "Pran" and not soloGuard.triggered do
+				checkOtherPlayers("PollCheck")
+				task.wait(0.5)
+			end
 		end)
 	end
 end
@@ -9304,7 +9753,11 @@ local function cleanup()
 	autoEatEngaged = false
 	sleepSystem.isBusy = false
 	if type(sleepSystem.stopManual) == "function" then
-		sleepSystem.stopManual()
+		pcall(sleepSystem.stopManual)
+	end
+	forestNpcSystem.isBusy = false
+	if type(forestNpcSystem.stopManual) == "function" then
+		pcall(forestNpcSystem.stopManual)
 	end
 	state.autoHeal = false
 	state.autoEatCooked = false
@@ -9342,26 +9795,27 @@ local function cleanup()
 	state.passObstaclesManual = false
 	state.fullbright = false
 	state.removeFog = false
-	stopAutoFarmMovement()
+	pcall(stopAutoFarmMovement)
+	capGuard.restore()
 
 	pcall(function()
-		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_Fullbright")
+		RunService:UnbindFromRenderStep(RUN_TAG .. "_Fullbright")
 	end)
 	pcall(function()
-		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_AuraRing")
+		RunService:UnbindFromRenderStep(RUN_TAG .. "_AuraRing")
 	end)
 	pcall(function()
-		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_LadderClimb")
+		RunService:UnbindFromRenderStep(RUN_TAG .. "_LadderClimb")
 	end)
 	pcall(function()
-		RunService:UnbindFromRenderStep(SCRIPT_ID .. "_ChaseMove")
+		RunService:UnbindFromRenderStep(RUN_TAG .. "_ChaseMove")
 	end)
-	campfireMarkers.cleanup()
-	npcEsp.cleanup()
+	pcall(campfireMarkers.cleanup)
+	pcall(npcEsp.cleanup)
 
 	for _, conn in ipairs(connections) do
 		if typeof(conn) == "RBXScriptConnection" and conn.Connected then
-			conn:Disconnect()
+			pcall(function() conn:Disconnect() end)
 		end
 	end
 	table.clear(connections)
@@ -9371,7 +9825,7 @@ local function cleanup()
 		table.insert(modelsToRemove, model)
 	end
 	for _, model in ipairs(modelsToRemove) do
-		removeMonsterESP(model)
+		pcall(removeMonsterESP, model)
 	end
 
 	local campfiresToRemove = {}
@@ -9379,34 +9833,78 @@ local function cleanup()
 		table.insert(campfiresToRemove, target)
 	end
 	for _, target in ipairs(campfiresToRemove) do
-		removeCampfireESP(target)
+		pcall(removeCampfireESP, target)
 	end
 
-	restoreObstaclesImmediate()
-	restoreLighting()
+	pcall(restoreObstaclesImmediate)
+	pcall(restoreLighting)
+	capGuard.restore()
 
-	if screenGui and screenGui.Parent then
-		screenGui:Destroy()
+	if markerGui then
+		pcall(function()
+			if markerGui.Parent then
+				markerGui:Destroy()
+			end
+		end)
+	end
+	markerGui = nil
+
+	if auraRingAdorn then
+		pcall(function()
+			if auraRingAdorn.Parent then
+				auraRingAdorn:Destroy()
+			end
+		end)
+	end
+	auraRingAdorn = nil
+
+	if screenGui then
+		pcall(function()
+			if screenGui.Parent then
+				screenGui:Destroy()
+			end
+		end)
 	end
 	screenGui = nil
 
-	if env[SCRIPT_ID] == instanceToken then
-		env[SCRIPT_ID] = nil
+	if cleanupRelay then
+		pcall(function()
+			if cleanupRelay.Parent then
+				cleanupRelay:Destroy()
+			end
+		end)
+	end
+	cleanupRelay = nil
+
+	if runtimeEnv and runtimeEnv[ENV_REGISTRY_KEY] == instanceToken then
+		runtimeEnv[ENV_REGISTRY_KEY] = nil
 	end
 end
 
 instanceToken.Cleanup = cleanup
-env[SCRIPT_ID] = instanceToken
+if runtimeEnv then
+	runtimeEnv[ENV_REGISTRY_KEY] = instanceToken
+else
+	pcall(function()
+		local relay = Instance.new("BindableEvent")
+		relay.Name = ENV_REGISTRY_KEY
+		if attachToParentSafely(relay, false) then
+			cleanupRelay = relay
+			cleanupRelay.Event:Connect(cleanup)
+		else
+			relay:Destroy()
+		end
+	end)
+end
 
-RunService:BindToRenderStep(SCRIPT_ID .. "_Fullbright", Enum.RenderPriority.Last.Value + 1000, function()
+RunService:BindToRenderStep(RUN_TAG .. "_Fullbright", Enum.RenderPriority.Last.Value + 1000, function()
 	if isRunning and (state.fullbright or state.removeFog) then
 		applyFullbright()
 	end
 end)
 
 do
-	local auraRingAdorn = nil
-	RunService:BindToRenderStep(SCRIPT_ID .. "_AuraRing", Enum.RenderPriority.Camera.Value + 5, function()
+	RunService:BindToRenderStep(RUN_TAG .. "_AuraRing", Enum.RenderPriority.Camera.Value + 5, function()
 		if not isRunning or not state.showKillAuraRange or not screenGui or not screenGui.Parent then
 			if auraRingAdorn and auraRingAdorn.Parent then
 				auraRingAdorn.Visible = false
@@ -9425,14 +9923,18 @@ do
 
 		if not auraRingAdorn or not auraRingAdorn.Parent then
 			local ring = Instance.new("CylinderHandleAdornment")
-			ring.Name = "LeonHub_AuraRangeRing"
+			ring.Name = genNodeName("RNG_")
 			ring.Adornee = workspace.Terrain
 			ring.AlwaysOnTop = false
 			ring.Transparency = 0.35
 			ring.Height = 0.12
 			ring.ZIndex = 1
-			ring.Parent = screenGui
-			auraRingAdorn = ring
+			if attachToParentSafely(ring, true) then
+				auraRingAdorn = ring
+			else
+				ring:Destroy()
+				return
+			end
 		end
 
 		local r = tonumber(state.killAuraRange) or 20
@@ -9467,7 +9969,7 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 end))
 
 -- ==========================================
--- สร้าง UI โฉมใหม่ (Leon Hub v1.2 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
+-- สร้าง UI โฉมใหม่ (Leon Hub v1.3 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
 -- ==========================================
 local function buildLeonHubUI()
 	local TweenService = game:GetService("TweenService")
@@ -9983,20 +10485,20 @@ local function buildLeonHubUI()
 		end
 	end
 
-	-- ScreenGui หลัก (แยกชื่อขาดจาก the parn.luau)
+	-- ScreenGui หลัก (ย้ายไป gethui/CoreGui และสุ่มชื่อ)
 	screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "LeonHub_UI"
+	screenGui.Name = genNodeName("SG_")
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.DisplayOrder = 105
-	screenGui.Parent = playerGui
+	attachToParentSafely(screenGui, false)
 
 	-- ==========================================
 	-- ปุ่มลอย "LH" (ลากได้ทั้ง PC/มือถือ + จำตำแหน่ง)
 	-- ==========================================
 	local togglePill = Instance.new("TextButton")
-	togglePill.Name = "LeonHubPill"
+	togglePill.Name = genNodeName("BTN_")
 	togglePill.Size = UDim2.fromOffset(48, 48)
 	togglePill.Position = (type(state.pillPos) == "table" and tonumber(state.pillPos.x) and tonumber(state.pillPos.y))
 		and UDim2.fromOffset(state.pillPos.x, state.pillPos.y)
@@ -10030,7 +10532,7 @@ local function buildLeonHubUI()
 	-- หน้าต่างหลัก (680x420 + UIScale อัตโนมัติ)
 	-- ==========================================
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Name = "LeonHubMain"
+	mainFrame.Name = genNodeName("FRM_")
 	mainFrame.Size = UDim2.fromOffset(BASE_W, BASE_H)
 	mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 	mainFrame.Position = UDim2.fromScale(0.5, 0.5)
@@ -10498,7 +11000,7 @@ local function buildLeonHubUI()
 
 	local function createTwoColumnPage(tabId, hasTopStrip)
 		local page = Instance.new("ScrollingFrame")
-		page.Name = "Page_" .. tabId
+		page.Name = genNodeName("PG_")
 		page.Size = UDim2.new(1, 0, 1, 0)
 		page.BackgroundTransparency = 1
 		page.BorderSizePixel = 0
@@ -10581,7 +11083,7 @@ local function buildLeonHubUI()
 
 	for i, def in ipairs(TAB_DEFS) do
 		local b = Instance.new("TextButton")
-		b.Name = "Nav_" .. def.id
+		b.Name = genNodeName("NV_")
 		b.LayoutOrder = i
 		b.Size = UDim2.new(1 / #TAB_DEFS, -4, 1, 0)
 		b.BackgroundColor3 = THEME.ControlBg
@@ -10610,7 +11112,7 @@ local function buildLeonHubUI()
 
 	local function createSectionCard(parent, titleKeyOrText, badgeText, order, isI18n)
 		local card = Instance.new("Frame")
-		card.Name = "Card_" .. tostring(titleKeyOrText)
+		card.Name = genNodeName("CD_")
 		card.LayoutOrder = order or 1
 		card.Size = UDim2.new(1, 0, 0, 0)
 		card.AutomaticSize = Enum.AutomaticSize.Y
@@ -10677,7 +11179,7 @@ local function buildLeonHubUI()
 
 	local function createSwitchRow(parent, titleKeyOrText, subtitleText, initialVal, order, onToggle, isI18n)
 		local row = Instance.new("TextButton")
-		row.Name = "Switch_" .. tostring(titleKeyOrText)
+		row.Name = genNodeName("SW_")
 		row.LayoutOrder = order or 1
 		row.Size = UDim2.new(1, 0, 0, subtitleText and 44 or 36)
 		row.BackgroundColor3 = THEME.ControlBg
@@ -10795,7 +11297,7 @@ local function buildLeonHubUI()
 
 	local function createActionRow(parent, titleKeyOrText, pillText, pillColor, order, onClick, isI18n)
 		local row = Instance.new("TextButton")
-		row.Name = "Action_" .. tostring(titleKeyOrText)
+		row.Name = genNodeName("AC_")
 		row.LayoutOrder = order or 1
 		row.Size = UDim2.new(1, 0, 0, 32)
 		row.BackgroundColor3 = THEME.ControlBg
@@ -11102,6 +11604,7 @@ local function buildLeonHubUI()
 		-- Live Home stats updater
 		task.spawn(function()
 			while isRunning do
+				local okHome, errHome = xpcall(function()
 				if playtimeVal and playtimeVal.Parent then
 					local el = math.floor(os.clock() - sessionStartClock)
 					local hh = math.floor(el / 3600)
@@ -11151,6 +11654,10 @@ local function buildLeonHubUI()
 					if state.autoSleepAtNight then table.insert(activeList, "Sleep") end
 					if state.autoSnipeTreehouse then table.insert(activeList, "Snipe") end
 					sessFarmLbl.Text = "Active: " .. (#activeList > 0 and table.concat(activeList, ", ") or "Idle")
+				end
+				end, debug.traceback)
+				if not okHome then
+					capGuard.restore()
 				end
 				task.wait(0.5)
 			end
@@ -12964,7 +13471,6 @@ local function buildLeonHubUI()
 		-- Left 1: Auto Join Forest
 		local joinCard = createSectionCard(lobbyLeft, "card_autojoin", "LOBBY", 1, true)
 		local DIFFICULTIES = { "EASY", "NORMAL", "HARD", "NIGHTMARE" }
-		local DIFF_MIN_LEVEL = { EASY = 0, NORMAL = 20, HARD = 75, NIGHTMARE = 150 }
 		local DIFF_COLORS = {
 			EASY = Color3.fromRGB(34, 156, 132),
 			NORMAL = Color3.fromRGB(30, 148, 86),
@@ -13069,9 +13575,13 @@ local function buildLeonHubUI()
 
 		local partyRoomState = {
 			inRoom = false,
+			stateReceived = false,
 			phase = "idle",
 			mode = nil,
 			isHost = true,
+			lockedModes = {},
+			lastNotice = "",
+			lastNoticeAt = 0,
 			enteredAt = 0,
 		}
 		do
@@ -13079,12 +13589,16 @@ local function buildLeonHubUI()
 			if qr and qr:IsA("RemoteEvent") then
 				table.insert(connections, qr.OnClientEvent:Connect(function(action, payload)
 					if not isRunning then return end
-					if action == "State" then
+					if action == "Notice" then
+						partyRoomState.lastNotice = tostring(payload or "")
+						partyRoomState.lastNoticeAt = os.clock()
+					elseif action == "State" then
 						if type(payload) == "table" and payload.phase ~= "idle" then
 							if not partyRoomState.inRoom then
 								partyRoomState.enteredAt = os.clock()
 							end
 							partyRoomState.inRoom = true
+							partyRoomState.stateReceived = true
 							partyRoomState.phase = tostring(payload.phase or "waiting")
 							if type(payload.mode) == "string" then
 								partyRoomState.mode = payload.mode
@@ -13092,15 +13606,37 @@ local function buildLeonHubUI()
 							if payload.isHost ~= nil then
 								partyRoomState.isHost = (payload.isHost == true)
 							end
+							partyRoomState.lockedModes = (type(payload.lockedModes) == "table") and payload.lockedModes or {}
 						else
 							partyRoomState.inRoom = false
+							partyRoomState.stateReceived = false
 							partyRoomState.phase = "idle"
 							partyRoomState.mode = nil
 							partyRoomState.isHost = true
+							partyRoomState.lockedModes = {}
 						end
 					end
 				end))
 			end
+		end
+
+		local function readPartyUiCurrentMode()
+			local pg = playerGui or localPlayer:FindFirstChildOfClass("PlayerGui")
+			local pUi = pg and pg:FindFirstChild("PartyUi")
+			if not (pUi and pUi:IsA("ScreenGui") and pUi.Enabled) then
+				return nil
+			end
+			local modeBtn = pUi:FindFirstChild("ModeCurrent", true)
+			local rec = modeBtn and modeBtn:FindFirstChild("Rec")
+			if rec and rec:IsA("TextLabel") then
+				local lvNum = tonumber(tostring(rec.Text):match("LV%s*(%d+)%+"))
+				if lvNum == 0 then return "EASY"
+				elseif lvNum == 20 then return "NORMAL"
+				elseif lvNum == 75 then return "HARD"
+				elseif lvNum == 150 then return "NIGHTMARE"
+				end
+			end
+			return nil
 		end
 
 		local function isInPartyRoom()
@@ -13154,23 +13690,6 @@ local function buildLeonHubUI()
 				task.wait(0.06)
 			end
 			return isInPartyRoom()
-		end
-
-		local function resolveAllowedMode(wanted)
-			local lv = tonumber(localPlayer:GetAttribute("Level"))
-			if not lv then
-				return wanted
-			end
-			if lv >= (DIFF_MIN_LEVEL[wanted] or 0) then
-				return wanted
-			end
-			local best = "EASY"
-			for _, d in ipairs(DIFFICULTIES) do
-				if lv >= (DIFF_MIN_LEVEL[d] or 0) then
-					best = d
-				end
-			end
-			return best
 		end
 
 		local isJoiningForest = false
@@ -13236,42 +13755,85 @@ local function buildLeonHubUI()
 						continue
 					end
 
-					-- รอห้องปาร์ตี้โหลดสถานะ Host/UI ให้เรียบร้อยก่อนยิง SetMode & Play
+					-- รอห้องปาร์ตี้โหลดสถานะ Host/Mode จากเซิร์ฟเวอร์ให้เรียบร้อยก่อนยิง SetMode & Play
+					local waitStateStart = os.clock()
+					while isRunning and state.autoJoinForest and isInPartyRoom() and not partyRoomState.stateReceived and (os.clock() - waitStateStart) < 1.5 do
+						task.wait(0.08)
+					end
 					local sinceEnter = os.clock() - (partyRoomState.enteredAt or 0)
-					if sinceEnter < 0.9 then
-						task.wait(0.9 - sinceEnter)
+					if sinceEnter < 0.7 then
+						task.wait(0.7 - sinceEnter)
 					end
 					if not isRunning or not state.autoJoinForest or not isInPartyRoom() then
 						continue
 					end
 
-					local chosenMode = resolveAllowedMode(state.selectedDifficulty)
-					if chosenMode ~= state.selectedDifficulty then
-						setForestStatus("LV low -> using " .. chosenMode .. "...", Color3.fromRGB(245, 205, 110))
-					else
-						setForestStatus("Setting mode: " .. chosenMode .. "...", Color3.fromRGB(147, 197, 253))
+					if partyRoomState.stateReceived and partyRoomState.isHost == false then
+						setForestStatus("Waiting for party host...", Color3.fromRGB(245, 205, 110))
+						task.wait(1.0)
+						continue
 					end
 
-					for attempt = 1, 3 do
+					local chosenMode = state.selectedDifficulty
+					if partyRoomState.lockedModes and partyRoomState.lockedModes[chosenMode] == true then
+						setForestStatus("Mode " .. chosenMode .. " is locked (SOON)!", Color3.fromRGB(248, 113, 113))
+						task.wait(2.0)
+						continue
+					end
+
+					local currentMode = partyRoomState.mode or readPartyUiCurrentMode()
+					setForestStatus("Setting mode: " .. chosenMode .. "...", Color3.fromRGB(147, 197, 253))
+
+					local noticeBefore = partyRoomState.lastNoticeAt
+					for attempt = 1, 5 do
 						if not isRunning or not state.autoJoinForest or not isInPartyRoom() or partyRoomState.phase == "sending" then
 							break
 						end
-						if partyRoomState.mode == chosenMode then
+						if state.selectedDifficulty ~= chosenMode then
+							break
+						end
+						currentMode = partyRoomState.mode or readPartyUiCurrentMode()
+						if currentMode == chosenMode then
 							break
 						end
 						pcall(function() queueRemote:FireServer("SetMode", chosenMode) end)
-						local tWait = os.clock() + 0.55
-						while isRunning and state.autoJoinForest and isInPartyRoom() and partyRoomState.mode ~= chosenMode and os.clock() < tWait do
+						local tWait = os.clock() + 0.75
+						while isRunning and state.autoJoinForest and isInPartyRoom() and state.selectedDifficulty == chosenMode and os.clock() < tWait do
+							currentMode = partyRoomState.mode or readPartyUiCurrentMode()
+							if currentMode == chosenMode or partyRoomState.phase == "sending" then
+								break
+							end
+							if partyRoomState.lastNoticeAt > noticeBefore then
+								break
+							end
 							task.wait(0.08)
+						end
+						if partyRoomState.lastNoticeAt > noticeBefore then
+							break
 						end
 					end
 
 					if not isRunning or not state.autoJoinForest or not isInPartyRoom() then
+						continue
+					end
+					if state.selectedDifficulty ~= chosenMode then
 						continue
 					end
 					if partyRoomState.phase == "sending" then
 						setForestStatus("Teleporting to Forest...", THEME.Emerald)
 						task.wait(1.5)
+						continue
+					end
+
+					currentMode = partyRoomState.mode or readPartyUiCurrentMode()
+					if currentMode ~= chosenMode then
+						if partyRoomState.lastNoticeAt > noticeBefore and partyRoomState.lastNotice ~= "" then
+							setForestStatus("SetMode failed: " .. partyRoomState.lastNotice, Color3.fromRGB(248, 113, 113))
+							task.wait(2.0)
+						else
+							setForestStatus("Mode mismatch (" .. tostring(currentMode or "?") .. " != " .. chosenMode .. "), retrying...", Color3.fromRGB(245, 140, 125))
+							task.wait(1.0)
+						end
 						continue
 					end
 
@@ -13312,6 +13874,11 @@ local function buildLeonHubUI()
 				setForestStatus("Stopped (" .. state.selectedDifficulty .. ")", THEME.TextSecondary)
 			end
 		end, true)
+		soloGuard.onDisableAutoJoinUI = function()
+			joinSwitch.setValue(false)
+			setForestStatus("Stopped by Solo Guard", Color3.fromRGB(248, 113, 113))
+			refreshActivityIndicators()
+		end
 
 		if state.autoJoinForest then
 			if currentZone == "Lobby" then
@@ -14132,6 +14699,7 @@ local function buildLeonHubUI()
 
 		task.spawn(function()
 			while isRunning do
+				local okWorld, errWorld = xpcall(function()
 				if dayHeader and dayHeader.Parent then
 					local snap = worldSystem.getSnapshot()
 					if snap.inForest then
@@ -14179,6 +14747,10 @@ local function buildLeonHubUI()
 						extractStatusLabel.Text = "Status: Forest Only"
 						extractStatusLabel.TextColor3 = THEME.TextMuted
 					end
+				end
+				end, debug.traceback)
+				if not okWorld then
+					capGuard.restore()
 				end
 				task.wait(0.5)
 			end
@@ -14342,12 +14914,16 @@ local function buildLeonHubUI()
 		table.insert(langRefreshCallbacks, refreshLangBtns)
 		table.insert(themeRefreshCallbacks, refreshLangBtns)
 
-		-- Right 2: System & Background (Auto Rejoin + Anti-AFK Status)
+		-- Right 2: System & Background (Auto Rejoin + Anti-AFK + Solo Guard Test)
 		local sysCard = createSectionCard(settingsRight, "card_system", "Active", 2, true)
 		local autoRejoinSwitch = createSwitchRow(sysCard, "lbl_autorejoin", "Auto-teleports to Lobby on kick/error", state.autoRejoin, 1, function(v)
 			state.autoRejoin = v
 			configManager.save()
 		end, true)
+		soloGuard.onDisableAutoRejoinUI = function()
+			autoRejoinSwitch.setValue(false)
+			refreshActivityIndicators()
+		end
 
 		local afkRow = Instance.new("Frame")
 		afkRow.LayoutOrder = 2
@@ -14379,6 +14955,69 @@ local function buildLeonHubUI()
 		applyFont(afkLbl, "SemiBold")
 		afkLbl.Parent = afkRow
 		registerText(afkLbl, "lbl_antiafk")
+
+		-- สถานะ Solo Guard (ทำงานอัตโนมัติในป่า ไม่มีสวิตช์ปิด) + ปุ่มทดสอบ
+		local soloStatusRow = Instance.new("Frame")
+		soloStatusRow.LayoutOrder = 3
+		soloStatusRow.Size = UDim2.new(1, 0, 0, 26)
+		soloStatusRow.BackgroundColor3 = THEME.InputBg
+		soloStatusRow.BorderSizePixel = 0
+		soloStatusRow.ZIndex = 9
+		soloStatusRow.Parent = sysCard
+		addCorner(soloStatusRow, 7)
+		addStroke(soloStatusRow, THEME.BorderSoft, 1, 0)
+
+		local soloDot = Instance.new("Frame")
+		soloDot.Size = UDim2.fromOffset(8, 8)
+		soloDot.Position = UDim2.new(0, 10, 0.5, -4)
+		soloDot.BackgroundColor3 = (currentZone == "Pran") and THEME.Emerald or THEME.Amber
+		soloDot.BorderSizePixel = 0
+		soloDot.ZIndex = 10
+		soloDot.Parent = soloStatusRow
+		addCorner(soloDot, 4)
+
+		local soloLbl = Instance.new("TextLabel")
+		soloLbl.Size = UDim2.new(1, -28, 1, 0)
+		soloLbl.Position = UDim2.fromOffset(24, 0)
+		soloLbl.BackgroundTransparency = 1
+		soloLbl.Text = "Solo Guard: " .. tostring(soloGuard.statusText)
+		soloLbl.TextColor3 = (currentZone == "Pran") and Color3.fromRGB(134, 239, 172) or Color3.fromRGB(251, 191, 36)
+		soloLbl.TextSize = 10
+		soloLbl.TextXAlignment = Enum.TextXAlignment.Left
+		soloLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		soloLbl.ZIndex = 10
+		applyFont(soloLbl, "SemiBold")
+		soloLbl.Parent = soloStatusRow
+
+		soloGuard.onStatusUpdated = function(msg)
+			if soloLbl and soloLbl.Parent then
+				soloLbl.Text = "Solo Guard: " .. tostring(msg)
+				soloLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+			end
+			if soloDot and soloDot.Parent then
+				soloDot.BackgroundColor3 = THEME.Danger
+			end
+		end
+
+		local testSoloBtn = Instance.new("TextButton")
+		testSoloBtn.Name = "TestSoloGuardBtn"
+		testSoloBtn.LayoutOrder = 4
+		testSoloBtn.Size = UDim2.new(1, 0, 0, 28)
+		testSoloBtn.BackgroundColor3 = THEME.Danger
+		testSoloBtn.BorderSizePixel = 0
+		testSoloBtn.AutoButtonColor = false
+		testSoloBtn.Text = "ทดสอบ Solo Guard (Test Exit / Kick)"
+		testSoloBtn.TextColor3 = THEME.TextPrimary
+		testSoloBtn.TextSize = 11
+		testSoloBtn.ZIndex = 10
+		applyFont(testSoloBtn, "Bold")
+		testSoloBtn.Parent = sysCard
+		addCorner(testSoloBtn, 7)
+
+		table.insert(connections, testSoloBtn.Activated:Connect(function()
+			testSoloBtn.Text = "กำลังทดสอบ Solo Guard..."
+			soloGuard.trigger("ManualTest", true)
+		end))
 
 		-- Right 3: Config & Save
 		local cfgCard = createSectionCard(settingsRight, "card_config", configManager.canSave and ("Auto-Save • " .. SCRIPT_VERSION) or "No Save", 3, true)
@@ -14533,6 +15172,7 @@ survivalTools.startAll()
 worldSystem.startAll()
 sleepSystem.startLoop()
 forestNpcSystem.startLoop()
+soloGuard.start()
 
 -- ลูปสแตมิน่าไม่จำกัด (Infinite Stamina) + หลบเสือ/เสือสมิงพุ่งงับอัตโนมัติ (Auto Dodge)
 do
@@ -14668,9 +15308,11 @@ do
 			end
 			local ghosts = workspace:FindFirstChild("Ghosts")
 			if ghosts then
-				for _, c in ipairs(ghosts:GetChildren()) do
-					local m, r, s = checkModel(c)
-					if m then return m, r, s end
+				for _, c in ipairs(ghosts:GetDescendants()) do
+					if c:IsA("Model") then
+						local m, r, s = checkModel(c)
+						if m then return m, r, s end
+					end
 				end
 			end
 			for _, c in ipairs(workspace:GetChildren()) do
@@ -14683,7 +15325,7 @@ do
 		end
 
 		while isRunning do
-			if currentZone == "Pran" and state.autoDodgeTiger and mobileActions and type(mobileActions.Fire) == "function" then
+			if currentZone == "Pran" and state.autoDodgeTiger and not soloGuard.paused and mobileActions and type(mobileActions.Fire) == "function" then
 				local now = os.clock()
 				if (now - lastDodgeAt) >= 0.75 then
 					local ch = localPlayer.Character
@@ -14711,7 +15353,7 @@ do
 							setChaseDriveTarget(myRoot.Position + dodgeDir * 28, 0.32)
 							myRoot.CFrame = CFrame.lookAt(myRoot.Position, myRoot.Position + dodgeDir)
 							myHum:Move(dodgeDir, false)
-							pcall(mobileActions.Fire, "Dash", "Begin")
+							capGuard.call(mobileActions.Fire, "Dash", "Begin")
 							if setPranStatus then
 								setPranStatus("Auto Dodge Pounce: " .. threat.Name .. "!", Color3.fromRGB(96, 165, 250))
 							end
