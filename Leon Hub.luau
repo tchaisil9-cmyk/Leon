@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "v1.3"
+local SCRIPT_VERSION = "v1.4"
 local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
 local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
 local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
@@ -434,6 +434,7 @@ local state = {
 	selectedMeleeWeapon = nil,
 	selectedGunWeapon = nil,
 	animalWeaponMode = "Auto", -- "Melee" | "Gun" | "Auto"
+	animalUseSkill = false, -- true = ใช้สกิล | false = ไม่ใช้สกิล
 	mineOreMode = "Normal", -- "Normal" | "Center"
 	selectAllAnimals = true,
 	selectedAnimals = {}, -- [SpeciesName] = true
@@ -565,6 +566,7 @@ do
 			selectedMeleeWeapon = (type(state.selectedMeleeWeapon) == "string") and state.selectedMeleeWeapon or nil,
 			selectedGunWeapon = (type(state.selectedGunWeapon) == "string") and state.selectedGunWeapon or nil,
 			animalWeaponMode = (state.animalWeaponMode == "Melee" or state.animalWeaponMode == "Gun" or state.animalWeaponMode == "Auto") and state.animalWeaponMode or "Auto",
+			animalUseSkill = state.animalUseSkill == true,
 			mineOreMode = (state.mineOreMode == "Center") and "Center" or "Normal",
 			autoNightMonsters = state.autoNightMonsters == true,
 			selectAllAnimals = state.selectAllAnimals == true,
@@ -698,6 +700,9 @@ do
 		if data.animalWeaponMode == "Melee" or data.animalWeaponMode == "Gun" or data.animalWeaponMode == "Auto" then
 			state.animalWeaponMode = data.animalWeaponMode
 		end
+		if type(data.animalUseSkill) == "boolean" then
+			state.animalUseSkill = data.animalUseSkill
+		end
 		if data.mineOreMode == "Normal" or data.mineOreMode == "Center" then
 			state.mineOreMode = data.mineOreMode
 		end
@@ -804,6 +809,7 @@ do
 		state.notifyMonkSpawn = false
 		state.selectedDifficulty = "NORMAL"
 		state.animalWeaponMode = "Auto"
+		state.animalUseSkill = false
 		state.mineOreMode = "Normal"
 		state.selectedMeleeWeapon = nil
 		state.selectedGunWeapon = nil
@@ -3000,8 +3006,8 @@ do
 		return false
 	end
 
-	function skillHelper.tryUseSkills(ctx, char, tool)
-		if not state.autoSkill or not mobileActions or type(mobileActions.Fire) ~= "function" then
+	function skillHelper.tryUseSkills(ctx, char, tool, forceAllow)
+		if (not state.autoSkill and not forceAllow) or not mobileActions or type(mobileActions.Fire) ~= "function" then
 			return
 		end
 		if not char or not tool or not tool:IsA("Tool") or gunCombat.isGun(tool) then
@@ -3627,7 +3633,9 @@ local function startAutoFarmAnimalsLoop()
 					-- อย่าเพิ่งฟันถ้าเป้าหมายอยู่บนขั้นดินสูงกว่าเรา (ให้กระโดดขึ้นไปก่อน จะได้ไม่โดนล็อกกระโดด)
 					local canSwing = (dist <= 5.8) and (heightDiff <= 1.6) and (not stepAhead or dist <= 3.2)
 					if canSwing then
-						skillHelper.tryUseSkills(ctx, char, tool)
+						if state.animalUseSkill then
+							skillHelper.tryUseSkills(ctx, char, tool, true)
+						end
 						if now - lastActivateTime >= 0.16 then
 							lastActivateTime = now
 							pcall(function()
@@ -9969,7 +9977,7 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 end))
 
 -- ==========================================
--- สร้าง UI โฉมใหม่ (Leon Hub v1.3 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
+-- สร้าง UI โฉมใหม่ (Leon Hub v1.4 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
 -- ==========================================
 local function buildLeonHubUI()
 	local TweenService = game:GetService("TweenService")
@@ -10178,6 +10186,8 @@ local function buildLeonHubUI()
 			lbl_autoskill = "ใช้สกิลอัตโนมัติ (Z / X / C)",
 			lbl_animalfilter = "กรองชนิดสัตว์ (Animal Filter)",
 			lbl_farm_animals = "ฟาร์มสัตว์อัตโนมัติ (Auto Animals)",
+			btn_animal_use_skill = "ใช้สกิล",
+			btn_animal_no_skill = "ไม่ใช้สกิล",
 			lbl_farm_monsters = "ฟาร์มมอนสเตอร์ (Auto Monsters)",
 			lbl_night_monsters = "สลับตีมอนตอนกลางคืนอัตโนมัติ",
 			lbl_farm_bosses = "ฟาร์มบอสอัตโนมัติ (Auto Bosses)",
@@ -10286,6 +10296,8 @@ local function buildLeonHubUI()
 			lbl_autoskill = "Auto Skill (Z / X / C)",
 			lbl_animalfilter = "Animal Filter",
 			lbl_farm_animals = "Auto Farm Animals",
+			btn_animal_use_skill = "Use Skill",
+			btn_animal_no_skill = "No Skill",
 			lbl_farm_monsters = "Auto Farm Monsters",
 			lbl_night_monsters = "Auto Monsters at Night",
 			lbl_farm_bosses = "Auto Farm Bosses",
@@ -12726,7 +12738,72 @@ local function buildLeonHubUI()
 			table.insert(themeRefreshCallbacks, refreshAnimalWeaponModeBtns)
 		end
 
-		farmSwitches.Monsters = createSwitchRow(combatFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 5, function(v)
+		do
+			local askBar = Instance.new("Frame")
+			askBar.LayoutOrder = 5
+			askBar.Size = UDim2.new(1, 0, 0, 28)
+			askBar.BackgroundColor3 = THEME.InputBg
+			askBar.BorderSizePixel = 0
+			askBar.ZIndex = 9
+			askBar.Parent = combatFarmCard
+			addCorner(askBar, 7)
+			addStroke(askBar, THEME.BorderSoft, 1, 0)
+
+			local askPad = Instance.new("UIPadding")
+			askPad.PaddingTop = UDim.new(0, 3)
+			askPad.PaddingBottom = UDim.new(0, 3)
+			askPad.PaddingLeft = UDim.new(0, 3)
+			askPad.PaddingRight = UDim.new(0, 3)
+			askPad.Parent = askBar
+
+			local askLayout = Instance.new("UIListLayout")
+			askLayout.FillDirection = Enum.FillDirection.Horizontal
+			askLayout.Padding = UDim.new(0, 4)
+			askLayout.SortOrder = Enum.SortOrder.LayoutOrder
+			askLayout.Parent = askBar
+
+			local ASK_MODES = {
+				{ val = true, i18nKey = "btn_animal_use_skill" },
+				{ val = false, i18nKey = "btn_animal_no_skill" },
+			}
+			local askBtns = {}
+			local function refreshAnimalSkillBtns()
+				for _, m in ipairs(ASK_MODES) do
+					local b = askBtns[m.val]
+					if b then
+						local active = (state.animalUseSkill == m.val)
+						b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+					end
+				end
+			end
+			for i, m in ipairs(ASK_MODES) do
+				local b = Instance.new("TextButton")
+				b.LayoutOrder = i
+				b.Size = UDim2.new(0.5, -2, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 10
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = askBar
+				addCorner(b, 5)
+				registerText(b, m.i18nKey)
+				askBtns[m.val] = b
+				table.insert(connections, b.Activated:Connect(function()
+					state.animalUseSkill = m.val
+					refreshAnimalSkillBtns()
+					configManager.save()
+				end))
+			end
+			refreshAnimalSkillBtns()
+			table.insert(resetUICallbacks, refreshAnimalSkillBtns)
+			table.insert(themeRefreshCallbacks, refreshAnimalSkillBtns)
+		end
+
+		farmSwitches.Monsters = createSwitchRow(combatFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 6, function(v)
 			setActiveFarmMode("Monsters", v)
 		end, true)
 
@@ -12777,7 +12854,7 @@ local function buildLeonHubUI()
 				end
 			end
 
-			local nightMonstersSwitch = createSwitchRow(combatFarmCard, "lbl_night_monsters", DEFAULT_NIGHT_SUB, state.autoNightMonsters, 6, function(v)
+			local nightMonstersSwitch = createSwitchRow(combatFarmCard, "lbl_night_monsters", DEFAULT_NIGHT_SUB, state.autoNightMonsters, 7, function(v)
 				state.autoNightMonsters = v
 				nightOverrideActive = false
 				savedPreNightFarm = nil
@@ -12859,7 +12936,7 @@ local function buildLeonHubUI()
 			end)
 		end
 
-		farmSwitches.Bosses = createSwitchRow(combatFarmCard, "lbl_farm_bosses", "Preta (Gun) & Saming (Hybrid) • Boss first", state.autoFarmBosses, 7, function(v)
+		farmSwitches.Bosses = createSwitchRow(combatFarmCard, "lbl_farm_bosses", "Preta (Gun) & Saming (Hybrid) • Boss first", state.autoFarmBosses, 8, function(v)
 			setActiveFarmMode("Bosses", v)
 		end, true)
 	end
@@ -14998,26 +15075,6 @@ local function buildLeonHubUI()
 				soloDot.BackgroundColor3 = THEME.Danger
 			end
 		end
-
-		local testSoloBtn = Instance.new("TextButton")
-		testSoloBtn.Name = "TestSoloGuardBtn"
-		testSoloBtn.LayoutOrder = 4
-		testSoloBtn.Size = UDim2.new(1, 0, 0, 28)
-		testSoloBtn.BackgroundColor3 = THEME.Danger
-		testSoloBtn.BorderSizePixel = 0
-		testSoloBtn.AutoButtonColor = false
-		testSoloBtn.Text = "ทดสอบ Solo Guard (Test Exit / Kick)"
-		testSoloBtn.TextColor3 = THEME.TextPrimary
-		testSoloBtn.TextSize = 11
-		testSoloBtn.ZIndex = 10
-		applyFont(testSoloBtn, "Bold")
-		testSoloBtn.Parent = sysCard
-		addCorner(testSoloBtn, 7)
-
-		table.insert(connections, testSoloBtn.Activated:Connect(function()
-			testSoloBtn.Text = "กำลังทดสอบ Solo Guard..."
-			soloGuard.trigger("ManualTest", true)
-		end))
 
 		-- Right 3: Config & Save
 		local cfgCard = createSectionCard(settingsRight, "card_config", configManager.canSave and ("Auto-Save • " .. SCRIPT_VERSION) or "No Save", 3, true)
