@@ -942,8 +942,7 @@ local function shouldPassObstacles()
 		or state.autoFarmMonsters
 		or state.autoFarmBosses
 		or state.autoDigChests
-		or state.autoChopWood
-		or state.autoMineOre
+		or (state.autoMineOre and state.mineOreMode == "Center")
 end
 
 local setPassObstaclesBtnVisual -- ผูกหลังสร้างปุ่ม UI
@@ -12214,6 +12213,7 @@ local function buildLeonHubUI()
 				table.insert(connections, b.Activated:Connect(function()
 					state.mineOreMode = m.key
 					refreshMineModeBtns()
+					syncPassObstacles()
 					configManager.save()
 				end))
 			end
