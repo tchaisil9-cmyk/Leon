@@ -92,7 +92,6 @@ end
 
 local RUN_TAG = genNodeName("RS_")
 
--- รอเกมและ LocalPlayer โหลดเสร็จก่อน (แก้ปัญหามือถือบางเครื่องรันเร็วเกินไปแล้ว LocalPlayer เป็น nil)
 if not game:IsLoaded() then
 	pcall(function() game.Loaded:Wait() end)
 end
@@ -118,7 +117,6 @@ local function isWritableCoreGui(coreGui)
 	return okProbe == true
 end
 
--- Container สำหรับวัตถุเรนเดอร์ 3D (เช่น HandleAdornment): ใช้ CoreGui ที่เขียนได้ หรือ fallback ไป PlayerGui
 local function getRenderableUiParent()
 	if typeof(cachedRenderParent) == "Instance" then
 		if cachedRenderParent == playerGui then
@@ -146,7 +144,6 @@ local function getRenderableUiParent()
 	return nil
 end
 
--- Container สำหรับ UI หลักและ Marker: แคชผลลัพธ์ (gethui -> CoreGui -> PlayerGui)
 local function getUiRootParent()
 	if typeof(cachedUiParent) == "Instance" then
 		if cachedUiParent == playerGui then
@@ -198,7 +195,6 @@ local function attachToParentSafely(inst, preferRenderable)
 	return false
 end
 
--- ปิดและล้างการทำงานของรอบเก่าทั้งหมดก่อนหากรันซ้ำ (เก็บเฉพาะใน getgenv ไม่ใช้ Global ปกติของเกม)
 if runtimeEnv and type(runtimeEnv[ENV_REGISTRY_KEY]) == "table" and type(runtimeEnv[ENV_REGISTRY_KEY].Cleanup) == "function" then
 	pcall(runtimeEnv[ENV_REGISTRY_KEY].Cleanup)
 else
@@ -225,7 +221,6 @@ else
 	end
 end
 
--- ล้าง UI เก่าค้างเผื่อกรณีเคยรันเวอร์ชันก่อนหน้า
 local uiParentInit = getUiRootParent()
 for _, legacyName in ipairs({ "LeonHub_UI", "LeonHub_Markers" }) do
 	if playerGui then
@@ -238,7 +233,6 @@ for _, legacyName in ipairs({ "LeonHub_UI", "LeonHub_Markers" }) do
 	end
 end
 
--- ตรวจจับโซนปัจจุบัน (Lobby vs Pran)
 local LOBBY_PLACE_ID = 82610847982078
 local PRAN_PLACE_ID = 88776416366388
 
@@ -256,7 +250,6 @@ end
 
 local currentZone = detectCurrentZone()
 
--- โหลดรายชื่ออาวุธประชิดจากระบบเกม (ถ้ามี)
 local swordToolsMap = {}
 local swordConfigTable = nil
 pcall(function()
@@ -274,7 +267,6 @@ pcall(function()
 	end
 end)
 
--- โหลด MobileActions สำหรับสั่งวิ่ง (Sprint) และ Dash ตามระบบจริงของเกม
 local mobileActions = nil
 pcall(function()
 	local systems = ReplicatedStorage:FindFirstChild("Systems")
@@ -313,7 +305,6 @@ local function triggerGameDash()
 	capGuard.call(mobileActions.Fire, "Dash", "Begin")
 end
 
--- โหลดค่า GachaConfig ของระบบ Perk (ถ้ามี)
 local perkGachaCfg = {
 	SingleCost = 50,
 	PlusDiscount = 0.2,
@@ -358,7 +349,6 @@ pcall(function()
 	end
 end)
 
--- ตั้งค่าสถานะเริ่มต้น
 local isRunning = true
 local killAuraEngaged = false
 local bossFarmEngaged = false
@@ -370,9 +360,9 @@ local soloGuard = { enabled = true, paused = false, triggered = false, statusTex
 local instanceToken = {}
 local state = {
 	activeTab = "Home",
-	language = "TH", -- "TH" | "EN"
-	themeName = "Midnight", -- "Midnight" | "Crimson" | "Emerald" | "NeonCyber" | "GoldRoyal" | "Mono"
-	enabled = true, -- Monster ESP
+	language = "TH",
+	themeName = "Midnight",
+	enabled = true,
 	campfireESP = true,
 	npcESP = false,
 	animalESP = false,
@@ -401,7 +391,7 @@ local state = {
 	autoCookLoop = true,
 	autoCookCount = 3,
 	autoCookAllMeat = true,
-	autoCookSpecies = {}, -- [SpeciesName] = true
+	autoCookSpecies = {},
 	autoExitByDay = false,
 	autoExitTargetDay = 5,
 	autoExitOnBoss = false,
@@ -410,7 +400,7 @@ local state = {
 	autoExitOnBloodMoon = false,
 	autoExitOnSecondLife = false,
 	autoExitOnOutOfAmmo = false,
-	autoExitAmmoType = "Rifle Ammo", -- "Rifle Ammo" | "Shotgun Shells" | "Pistol Ammo"
+	autoExitAmmoType = "Rifle Ammo",
 	autoSleepAtNight = false,
 	autoClimbDownDawn = true,
 	autoSnipeTreehouse = false,
@@ -419,9 +409,9 @@ local state = {
 	autoFarmBosses = false,
 	autoNightMonsters = false,
 	autoDigChests = false,
-	digTimeMode = "All", -- "All" | "Day"
+	digTimeMode = "All",
 	autoOpenChests = false,
-	chestTimeMode = "All", -- "All" | "Night"
+	chestTimeMode = "All",
 	chestTierFilter = { [1] = true, [2] = true, [3] = true },
 	autoFarmBandits = false,
 	autoChopWood = false,
@@ -429,7 +419,7 @@ local state = {
 	autoRollPerk = false,
 	autoSellMeat = false,
 	autoBuyAmmo = false,
-	buyAmmoType = "Rifle Ammo", -- "Rifle Ammo" | "Shotgun Shells" | "Pistol Ammo"
+	buyAmmoType = "Rifle Ammo",
 	buyAmmoTarget = 500,
 	autoBuyBandage = false,
 	buyBandageTarget = 10,
@@ -447,21 +437,18 @@ local state = {
 	selectedDifficulty = "NORMAL",
 	selectedMeleeWeapon = nil,
 	selectedGunWeapon = nil,
-	animalWeaponMode = "Auto", -- "Melee" | "Gun" | "Auto"
-	animalUseSkill = false, -- true = ใช้สกิล | false = ไม่ใช้สกิล
-	monsterWeaponMode = "Auto", -- "Melee" | "Gun" | "Auto" (สำหรับ Auto Monsters / Auto Bosses)
-	monsterUseSkill = false, -- true = ใช้สกิล | false = ไม่ใช้สกิล (เฉพาะเมื่อมอนเดินพื้น > 2 ตัว)
-	mineOreMode = "Normal", -- "Normal" | "Center"
+	animalWeaponMode = "Auto",
+	animalUseSkill = false,
+	monsterWeaponMode = "Auto",
+	monsterUseSkill = false,
+	mineOreMode = "Normal",
 	selectAllAnimals = true,
-	selectedAnimals = {}, -- [SpeciesName] = true
-	pillPos = nil, -- { x = number, y = number }
-	perkTargets = {}, -- [perkId] = true (หยุดสุ่มเมื่อได้ Perk เหล่านี้)
-	perkStopRarity = nil, -- หยุดเมื่อได้ระดับนี้ขึ้นไป (Rare / Epic / Legendary / Mythical)
+	selectedAnimals = {},
+	pillPos = nil,
+	perkTargets = {},
+	perkStopRarity = nil,
 }
 
--- ==========================================
--- ระบบเซฟและโหลดตั้งค่าอัตโนมัติ (รองรับทั้ง PC และมือถือ)
--- ==========================================
 local configManager = {}
 do
 	local HttpService = game:GetService("HttpService")
@@ -746,7 +733,6 @@ do
 		if type(data.autoFarmBandits) == "boolean" then state.autoFarmBandits = data.autoFarmBandits end
 		if type(data.autoChopWood) == "boolean" then state.autoChopWood = data.autoChopWood end
 		if type(data.autoMineOre) == "boolean" then state.autoMineOre = data.autoMineOre end
-		-- Gathering: Dig & OpenChest เปิดคู่กันได้ แต่ไม่ซ้อนกับ Chop / Mine
 		if state.autoDigChests or state.autoOpenChests then
 			state.autoChopWood = false
 			state.autoMineOre = false
@@ -914,16 +900,13 @@ end
 pcall(configManager.load)
 
 local connections = {}
-local trackedMonsters = {} -- [Model] = { highlight = Highlight, conns = { RBXScriptConnection } }
-local trackedCampfires = {} -- [Instance] = { highlight = Highlight, billboard = BillboardGui, label = TextLabel, part = BasePart }
+local trackedMonsters = {}
+local trackedCampfires = {}
 local screenGui
 local markerGui
 local cleanupRelay
 local auraRingAdorn
 
--- ==========================================
--- หมวด Pran: ระบบเดินทะลุต้นไม้และหิน (เปิดอัตโนมัติใน Auto Farm ทุกอัน + ไม่ปิดพื้นดิน)
--- ==========================================
 local OBSTACLE_MAP_FOREST_FOLDERS = {
 	"JungleForest",
 	"NewTrees",
@@ -935,12 +918,11 @@ local OBSTACLE_MAP_FOREST_FOLDERS = {
 }
 
 local OBSTACLE_WORKSPACE_MODELS = {
-	-- ไม่ใส่ AcaciaTree_Old Main Tree (ต้นห้าง) เพื่อกันเดินทะลุลำต้นห้างไปปีนบันไดจากด้านหลัง
 	["Tree_NoRoots_Square"] = true,
 	["Normal Tree"] = true,
 }
 
-local disabledObstacleParts = {} -- [BasePart] = true
+local disabledObstacleParts = {}
 local obstacleConns = {}
 local obstacleTaskVersion = 0
 local obstaclesCurrentlyDisabled = false
@@ -990,7 +972,6 @@ local function shouldPassObstacles()
 	if currentZone ~= "Pran" then
 		return false
 	end
-	-- ยกเว้นหมวด Sleep (ไม่เปิดเดินทะลุต้นไม้/หินตอนใช้โหมดนอน/ห้าง)
 	if sleepSystem.isBusy or state.autoSleepAtNight or state.autoSnipeTreehouse then
 		return false
 	end
@@ -1004,7 +985,7 @@ local function shouldPassObstacles()
 		or forestNpcSystem.isBusy
 end
 
-local setPassObstaclesBtnVisual -- ผูกหลังสร้างปุ่ม UI
+local setPassObstaclesBtnVisual
 
 local function syncPassObstacles()
 	local wantDisabled = shouldPassObstacles()
@@ -1079,9 +1060,6 @@ local function restoreObstaclesImmediate()
 	table.clear(disabledObstacleParts)
 end
 
--- ==========================================
--- หมวด Pran: ระบบ Fullbright (แก้จอกระพริบจาก WorldClient / SanityEffects)
--- ==========================================
 local FULLBRIGHT_VALUES = {
 	Brightness = 2,
 	ClockTime = 14,
@@ -1278,9 +1256,6 @@ for _, child in ipairs(Lighting:GetChildren()) do
 	watchLightingChild(child)
 end
 
--- ==========================================
--- หมวด Pran: ระบบสแกนมอนสเตอร์และบอส (workspace.Ghosts + workspace.Beasts + บอสระดับบน เช่น Preta/SueaSaming)
--- ==========================================
 local function isStandaloneBossModel(child)
 	if not child or not child:IsA("Model") then
 		return false
@@ -1369,9 +1344,6 @@ local function forEachAliveMonster(callback)
 	end
 end
 
--- ==========================================
--- หมวด Pran: ระบบ ESP มอนสเตอร์ในป่า (Ghosts + Beasts + Preta/SueaSaming)
--- ==========================================
 local function removeMonsterESP(model)
 	local entry = trackedMonsters[model]
 	if not entry then
@@ -1513,9 +1485,6 @@ local function bindStandaloneBossModel(model)
 	end))
 end
 
--- ==========================================
--- หมวด Pran: ระบบ ESP แคมป์ไฟ & บ้านต้นไม้ (Diamond Marker + StreamingEnabled Cache)
--- ==========================================
 local campfireMarkers = {}
 do
 	local TREEHOUSE_POS = Vector3.new(3213.60009765625, 176, 81.5999984741211)
@@ -1524,7 +1493,7 @@ do
 	local CAMPFIRE_FILL = Color3.fromRGB(255, 145, 35)
 	local CAMPFIRE_ACCENT = Color3.fromRGB(255, 235, 145)
 
-	local cachedMarkers = {} -- array of { id, title, isTreehouse, pos, part, target, container, diamond, arrow, label }
+	local cachedMarkers = {}
 
 	local function ensureMarkerGui()
 		if markerGui and markerGui.Parent then
@@ -1604,7 +1573,6 @@ do
 		if typeof(pos) ~= "Vector3" then
 			return nil
 		end
-		-- รวมจุดที่ใกล้กันไม่เกิน 14 studs เพื่อไม่ให้ซ้ำซ้อน (เช่น UpTreeFireBox กับ Treehouse ที่ pre-seed ไว้)
 		for _, m in ipairs(cachedMarkers) do
 			if (m.pos - pos).Magnitude <= 14 or (isTreehouse and m.isTreehouse) then
 				m.pos = pos
@@ -1733,12 +1701,9 @@ do
 	end
 end
 
--- ==========================================
--- ระบบ NPC ESP (พระธุดงค์ / พ่อค้าเร่ / NPC ที่เกิดในแมพ)
--- ==========================================
 local npcEsp = {}
 do
-	local trackedNpcs = {} -- [Model] = { highlight, billboard, label, part, name, color }
+	local trackedNpcs = {}
 	local NPC_TAGS = {
 		{ tag = "WanderingMonk", label = "Monk (พระ)", color = Color3.fromRGB(251, 191, 36) },
 		{ tag = "WanderingMerchant", label = "Wandering Merchant", color = Color3.fromRGB(56, 189, 248) },
@@ -1802,7 +1767,6 @@ do
 		elseif string.find(lower, "merchant", 1, true) or string.find(lower, "trader", 1, true) or string.find(lower, "mr.game", 1, true) or string.find(lower, "shopkeeper", 1, true) then
 			return "Merchant", Color3.fromRGB(56, 189, 248)
 		end
-		-- เช็ก ProximityPrompt เฉพาะของ NPC (ไม่นับ RevivePrompt / DragCorpsePrompt ของศพผู้เล่น)
 		local hasHum = (model:FindFirstChildOfClass("Humanoid") ~= nil)
 		for _, d in ipairs(model:GetDescendants()) do
 			if d:IsA("ProximityPrompt") then
@@ -1998,16 +1962,13 @@ do
 	end
 end
 
--- ==========================================
--- ระบบ Extra ESP 6 หมวด: Animals (ตามฟิลเตอร์), Bandits, Players, DigSites, Chests (ตาม Tier 1/2/3), Bandit Drops
--- ==========================================
 do
-	local trackedExtra = {} -- [Instance] = { kind, highlight, billboard, label, part, baseName, color }
+	local trackedExtra = {}
 
 	local TIER_COLORS = {
-		[1] = Color3.fromRGB(56, 189, 248),  -- Tier 1: ฟ้า
-		[2] = Color3.fromRGB(192, 132, 252), -- Tier 2: ม่วง
-		[3] = Color3.fromRGB(250, 204, 21),  -- Tier 3: ทอง
+		[1] = Color3.fromRGB(56, 189, 248),
+		[2] = Color3.fromRGB(192, 132, 252),
+		[3] = Color3.fromRGB(250, 204, 21),
 	}
 
 	local function destroyExtraEntry(key)
@@ -2139,7 +2100,6 @@ do
 		local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
 		local myPos = myRoot and myRoot.Position
 
-		-- 1) Animals ESP (เฉพาะสัตว์ที่เปิดใน Animal Filter — รวมทั้ง workspace.Animals และ workspace.Beasts เช่น Tiger)
 		if state.animalESP then
 			for _, folderName in ipairs({ "Animals", "Beasts" }) do
 				local folder = workspace:FindFirstChild(folderName)
@@ -2165,7 +2125,6 @@ do
 			end
 		end
 
-		-- 2) Bandits ESP (กองโจร)
 		if state.banditESP then
 			local banditsFolder = workspace:FindFirstChild("Bandits")
 			if banditsFolder then
@@ -2182,7 +2141,6 @@ do
 			end
 		end
 
-		-- 3) Players ESP (ผู้เล่นอื่น)
 		if state.playerESP then
 			for _, plr in ipairs(Players:GetPlayers()) do
 				if plr ~= localPlayer and plr.Character then
@@ -2198,7 +2156,6 @@ do
 			end
 		end
 
-		-- 4 & 5) DigSites ESP (หลุมขุด) + Chests ESP (กล่องแยกสีตาม Tier 1/2/3 และกรองตาม chestTierFilter)
 		if state.digESP or state.chestESP then
 			local function scanDigContainer(container)
 				if not container then return end
@@ -2240,7 +2197,6 @@ do
 			end
 		end
 
-		-- 6) Bandit Drops ESP (ของดรอปโจร — ป้ายอย่างเดียวไม่ใส่ Highlight)
 		if state.banditDropESP then
 			local drops = workspace:FindFirstChild("BanditDrops")
 			if drops then
@@ -2254,7 +2210,6 @@ do
 			end
 		end
 
-		-- ลบรายการที่หายไปหรือถูกปิด ESP / ไม่ตรงฟิลเตอร์แล้ว และอัปเดตระยะ (m)
 		local toRemove = {}
 		for key, entry in pairs(trackedExtra) do
 			if not seen[key] or not key.Parent or not entry.part or not entry.part.Parent then
@@ -2331,7 +2286,6 @@ local function isCampfireCandidate(inst)
 	if not (inst:IsA("Model") or inst:IsA("BasePart")) then
 		return false
 	end
-	-- ข้ามตัวละครผู้เล่น มอนสเตอร์ และสัตว์
 	if localPlayer.Character and inst:IsDescendantOf(localPlayer.Character) then
 		return false
 	end
@@ -2349,7 +2303,6 @@ local function isCampfireCandidate(inst)
 		return false
 	end
 
-	-- ตรวจชื่อแคมป์ไฟ / กองไฟ / กล่องจุดไฟบนห้าง / แคมป์นายพราน
 	if inst:IsA("Model") then
 		if n == "uptreefirebox"
 			or string.find(n, "campfire")
@@ -2361,7 +2314,6 @@ local function isCampfireCandidate(inst)
 			return true
 		end
 	elseif inst:IsA("BasePart") then
-		-- จับกรณีที่เป็น Part เดี่ยวไม่อยู่ใน Model แคมป์ไฟที่ถูก track แล้ว
 		if n == "campfire" or n == "bonfire" or n == "firepit" or n == "firelightingprompt" then
 			local parentModel = inst:FindFirstAncestorOfClass("Model")
 			if parentModel and parentModel ~= workspace and isCampfireCandidate(parentModel) then
@@ -2434,7 +2386,6 @@ local function scanCampfires()
 		end
 	end
 
-	-- สแกนหาแคมป์ไฟ/กองไฟเพิ่มเติมใน Map_Forest หรือชั้นลึกของ workspace
 	for _, desc in ipairs(workspace:GetDescendants()) do
 		if desc:IsA("ProximityPrompt") then
 			local pn = string.lower(desc.Name .. " " .. tostring(desc.ActionText) .. " " .. tostring(desc.ObjectText))
@@ -2464,7 +2415,6 @@ end
 
 pcall(campfireMarkers.init)
 
--- สแกนแคมป์ไฟที่เพิ่ง stream เข้ามาใหม่เป็นระยะ (เบา ไม่กินเฟรม)
 task.spawn(function()
 	scanCampfires()
 	while isRunning do
@@ -2490,10 +2440,7 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 	end
 end))
 
--- ==========================================
--- ระบบช่วยเคลื่อนที่ + กระโดดข้ามขอบพื้น/เนิน + จัดการ ShiftLock (ใช้ร่วมกันทุก Auto Farm)
--- ==========================================
-local setPranStatus -- ผูกหลังสร้างปุ่ม UI
+local setPranStatus
 local savedShiftLockWasOn = false
 
 local function getSmoothShiftLock()
@@ -2552,8 +2499,6 @@ local function anyAutoFarmActive()
 		or forestNpcSystem.isBusy
 end
 
--- ขับ Humanoid:Move(dir, false) หลัง ControlModule ทุกเฟรมขณะสคริปต์เดิน
--- เพื่อให้ MoveDirection > 0 และเกมเล่นอนิเมชันวิ่งปกติ (ขาไม่ค้าง/ไม่ลอย)
 local setChaseDriveTarget
 do
 	local chaseDriveTarget = nil
@@ -2615,7 +2560,6 @@ local function stopAutoFarmMovement()
 	end
 end
 
--- หลบต้นไม้/ก้อนหินด้านหน้าอัตโนมัติ (เมื่อไม่ได้เปิดเดินทะลุ เพื่อไม่ให้ชนค้างและไม่โดนเซิร์ฟเวอร์ดึงกลับ)
 local function steerAroundObstacle(char, myRoot, flatTo)
 	if shouldPassObstacles() or flatTo.Magnitude < 2.5 then
 		return flatTo
@@ -2632,7 +2576,6 @@ local function steerAroundObstacle(char, myRoot, flatTo)
 		return flatTo
 	end
 
-	-- ลองเช็กซ้าย-ขวา (45° และ 75°) แล้วเลือกด้านที่โล่งกว่า
 	local bestDir = nil
 	local bestClear = 0
 	for _, angDeg in ipairs({ 45, -45, 75, -75 }) do
@@ -2652,7 +2595,6 @@ local function steerAroundObstacle(char, myRoot, flatTo)
 	return flatTo
 end
 
--- ตรวจว่ามีขอบพื้น/ขั้นบันไดดินขวางอยู่ตรงหน้าแข้งหรือไม่ (แก้ติดขอบบล็อกแบบในรูป)
 local function isStepLedgeAhead(char, myRoot, flatDir)
 	if flatDir.Magnitude < 0.1 then
 		return false
@@ -2663,7 +2605,6 @@ local function isStepLedgeAhead(char, myRoot, flatDir)
 	params.FilterDescendantsInstances = { char }
 	params.RespectCanCollide = true
 
-	-- ยิง Ray ระดับหน้าแข้ง (-1.6 studs) และข้อเท้า (-2.2 studs) ไปข้างหน้า 4 studs
 	for _, yOff in ipairs({ -1.6, -2.2 }) do
 		local hit = workspace:Raycast(myRoot.Position + Vector3.new(0, yOff, 0), dir * 4.0, params)
 		if hit and math.abs(hit.Normal.Y) < 0.72 then
@@ -2673,7 +2614,6 @@ local function isStepLedgeAhead(char, myRoot, flatDir)
 	return false
 end
 
--- กระโดดข้ามขอบพื้นอย่างมั่นใจ (ไม่ติดค้าง JumpStateDisabled จากตอนฟัน/วิ่ง)
 local function triggerSafeJump(char, myHum)
 	if not char or not myHum or not myHum.Parent then
 		return false
@@ -2701,7 +2641,6 @@ do
 	local lastObservedPos = nil
 	local lastObservedAt = 0
 
-	-- อัปเดตการวิ่ง + กระโดดข้ามขอบพื้น + สลับจังหวะสปรินต์ร่วมกันทุก Auto Farm (กันโดนดึงกลับระยะไกล)
 	stepChaseMovement = function(ctx, char, myHum, myRoot, targetPos, leadVel, stopDist)
 		if soloGuard.paused then
 			stopAutoFarmMovement()
@@ -2710,7 +2649,6 @@ do
 		local now = os.clock()
 		local myPos = myRoot.Position
 
-		-- ตรวจจับถ้าโดนเซิร์ฟเวอร์ดึงกลับ (ตำแหน่งเด้ง > 16 studs ภายใน < 0.35 วิ) -> พักสปรินต์ทันที 3 วิ
 		if lastObservedPos and (now - lastObservedAt) < 0.35 then
 			local jumpDist = Vector3.new(myPos.X - lastObservedPos.X, 0, myPos.Z - lastObservedPos.Z).Magnitude
 			if jumpDist > 16 then
@@ -2732,7 +2670,6 @@ do
 			suspendShiftLockForFarm()
 		end
 
-		-- ตรวจขั้นบันได/ขอบพื้นข้างหน้า (ทำงานแม้เป้าหมายอยู่ใกล้ < 6 studs!)
 		local stepAhead = isStepLedgeAhead(char, myRoot, flatTo)
 		local horizSpeed = Vector3.new(myRoot.AssemblyLinearVelocity.X, 0, myRoot.AssemblyLinearVelocity.Z).Magnitude
 
@@ -2743,7 +2680,6 @@ do
 		end
 		ctx.lastStepTime = now
 
-		-- สั่งเดินผ่าน _ChaseMove ทุก 0.12 วินาที (ถ้าติดค้างนานให้เบี่ยงข้างเล็กน้อยเพื่อหลบขอบชัน)
 		if now - (ctx.lastMoveToTime or 0) >= 0.12 then
 			ctx.lastMoveToTime = now
 			local dest = targetPos
@@ -2765,7 +2701,6 @@ do
 			setChaseDriveTarget(dest, 0.35)
 		end
 
-		-- กระโดดเฉพาะตอนติดขอบ/เนินจริง ๆ (ไม่กระโดดพร่ำเพรื่อบนพื้นเรียบจะได้ไม่ดูลอย ๆ)
 		local needJump = (stepAhead and flatDist > 2.0 and horizSpeed < 14)
 			or (heightDiff > 2.2 and flatDist < 8 and horizSpeed < 10)
 			or ((ctx.stuckTime or 0) >= 0.65 and flatDist > 2.2)
@@ -2776,8 +2711,6 @@ do
 			end
 		end
 
-		-- เปิด Sprint แบบแชร์ตัวจับเวลาร่วมกันทุกหมวดฟาร์ม (แก้บัคเปลี่ยนเป้าแล้วลืมพักสปรินต์)
-		-- วิ่งสปรินต์ครั้งละ 4.0 วิ แล้วเดินพัก 2.2 วิ เพื่อไม่ให้ความเร็วเฉลี่ยเกินเกณฑ์จนโดนดึงกลับ
 		local exhausted = (localPlayer:GetAttribute("SprintExhausted") == true)
 		local isAttacking = (char:GetAttribute("Attacking") ~= nil)
 		if exhausted then
@@ -2817,9 +2750,6 @@ do
 	end
 end
 
--- ==========================================
--- ระบบอาวุธประชิด + รายชื่อสัตว์ป่า
--- ==========================================
 local DEFAULT_ANIMAL_SPECIES = {
 	"Boar",
 	"Deer",
@@ -2867,7 +2797,6 @@ local function getAvailableAnimalSpecies()
 		end
 	end
 
-	-- เสือโคร่ง (สัตว์ใหม่) เกิดใน workspace.Beasts
 	local beastsFolder = workspace:FindFirstChild("Beasts")
 	if beastsFolder then
 		for _, beast in ipairs(beastsFolder:GetChildren()) do
@@ -2915,9 +2844,6 @@ local UTILITY_TOOL_NAMES = {
 
 local isMeleeTool
 
--- ==========================================
--- ระบบยิงปืน (Rifle / Double Barrel) + ตรวจ LOS / Strafe / Kite / Reload
--- ==========================================
 local gunCombat = {}
 do
 	local gunConfigMod = nil
@@ -3065,7 +2991,6 @@ do
 	end
 
 	function gunCombat.findOwnedDuoGun()
-		-- ถ้าผู้ใช้เลือก DuoGun ไว้แล้วและมีกระสุน ใช้กระบอกที่เลือกก่อน
 		if type(state.selectedGunWeapon) == "string" and state.selectedGunWeapon ~= "" then
 			local sel = findToolLocal(state.selectedGunWeapon)
 			if sel and gunCombat.isDuoGun(sel) and gunCombat.hasAmmo(sel) then
@@ -3092,7 +3017,6 @@ do
 
 	function gunCombat.selectGunForCombat(preferredType, dist, isPreta, isFlying)
 		local d = tonumber(dist) or 0
-		-- ผีเปรตบังคับใช้ปืนไรเฟิลอย่างเดียว
 		if isPreta or preferredType == "Rifle" then
 			return gunCombat.findOwnedRifle()
 		end
@@ -3103,7 +3027,6 @@ do
 		else
 			local selTool = findToolLocal(state.selectedGunWeapon)
 			if selTool and gunCombat.isGun(selTool) and gunCombat.hasAmmo(selTool) then
-				-- ห้ามใช้ลูกซองยิงตัวบิน
 				if not (isFlying and gunCombat.isShotgun(selTool)) then
 					chosen = selTool
 				end
@@ -3113,7 +3036,6 @@ do
 			end
 		end
 
-		-- กฎสลับปืนตามระยะ: ถ้าเป้าหมายอยู่ไกลเกินระยะหวังผลของปืนที่เลือก -> สลับไปใช้ปืนไรเฟิลยิงแทนอัตโนมัติ
 		if chosen then
 			local _, _, cfg = gunCombat.getAmmoStatus(chosen)
 			local effRange = gunCombat.getShootRange(chosen, cfg, false, isFlying)
@@ -3172,12 +3094,10 @@ do
 		local spread = tonumber(shotCfg.Spread) or 0
 		local falloffStart = tonumber(shotCfg.FalloffStart) or 25
 
-		-- ไรเฟิล (ระยะ 800, ไม่มี spread) ใช้ระยะเต็ม 800
 		if rawRange >= 400 and spread <= 1 then
 			return rawRange, rawRange
 		end
 
-		-- ปืนลูกซอง (Double Barrel: Range=80, FalloffStart=25, Spread=6) เข้าใกล้ให้ลูกปรายโดนเต็มๆ (<= 34 studs)
 		local hardCap = math.max(18, math.floor(rawRange * 0.88))
 		if spread >= 3 then
 			return math.min(hardCap, math.max(28, math.floor(falloffStart * 1.35))), rawRange
@@ -3243,7 +3163,6 @@ do
 			if inst:IsDescendantOf(targetModel) then
 				return true
 			end
-			-- ถ้าปืนทะลุเป้าหมายได้ (เช่น Rifle) ให้ข้ามสิ่งมีชีวิตตัวอื่นที่ขวางทาง
 			if canPierce then
 				local hitModel = inst:FindFirstAncestorOfClass("Model")
 				if hitModel and hitModel:FindFirstChildOfClass("Humanoid") then
@@ -3256,7 +3175,6 @@ do
 					continue
 				end
 			end
-			-- ข้ามใบไม้/พุ่มไม้โปร่งแสงที่ไม่บังกระสุน
 			local lowerName = string.lower(inst.Name)
 			if inst.Transparency >= 0.5
 				or inst.CanQuery == false
@@ -3311,7 +3229,6 @@ do
 		local mag, reserve, cfg = gunCombat.getAmmoStatus(tool)
 		local gunFire, gunReload, duoGunsShot = getGunRemotes()
 
-		-- ตรวจจับการยิงไม่โดน (Miss Detection) ใช้ร่วมกันทุกโหมด: ถ้ายิงเป้าหมายตัวเดิมไม่เข้า -> สลับเล็ง -> เปลี่ยนเป้าหมายทันที
 		local tHum = targetHum or (targetModel and targetModel:FindFirstChildOfClass("Humanoid"))
 		if tHum and tHum.Parent then
 			if ctx._missTarget ~= targetModel then
@@ -3380,7 +3297,6 @@ do
 					end)
 				end
 			end
-			-- ระหว่างรีโหลดกับมอนสเตอร์/ผีเปรต: ถอยรักษาระยะปลอดภัยอย่ายืนนิ่งให้โดนตี
 			if isMonster and flatTo.Magnitude > 0.1 then
 				if dist < reloadSafeDist then
 					local awayDir = -flatTo.Unit
@@ -3401,7 +3317,6 @@ do
 			return "reloading", dist
 		end
 
-		-- กฎสำหรับฟาร์มสัตว์: ถ้าตัวละครกำลังอยู่ในต้นไม้หรือหิน ให้เดินออกมาก่อนยิง
 		if not isMonster and dist <= maxShootRange then
 			local insideObs = gunCombat.findContainingObstacle(char, myRoot)
 			if insideObs then
@@ -3411,10 +3326,8 @@ do
 					local fwd = flatTo.Unit
 					local side = Vector3.new(-fwd.Z, 0, fwd.X)
 					if away.Magnitude > 0.4 and away.Unit:Dot(fwd) > 0.25 then
-						-- อยู่ฝั่งหน้าต้นไม้/หินแล้ว -> เดินออกตรงๆ ไปทางสัตว์เลย
 						exitDir = away.Unit
 					else
-						-- อยู่กลางหรือฝั่งหลัง -> เดินเบี่ยงออกด้านข้าง + เดินหน้า จะได้ไม่ถอยเด้งเข้าต้นไม้เดิมซ้ำ
 						local sideSign = (away:Dot(side) >= 0) and 1 or -1
 						exitDir = (side * (0.85 * sideSign) + fwd * 0.55).Unit
 					end
@@ -3450,7 +3363,6 @@ do
 		else
 			clearLOS = gunCombat.hasClearLOS(char, aimOrigin, targetModel, bodyTarget, canPierce)
 			if not clearLOS then
-				-- ลองเล็งส่วนหัว/ช่วงบนของเป้าหมาย เผื่อเนินดินหรือหญ้าเตี้ยๆ บังช่วงตัว
 				if gunCombat.hasClearLOS(char, aimOrigin, targetModel, headTarget, canPierce) then
 					aimTarget = headTarget
 					aimPartUsed = "head"
@@ -3468,7 +3380,6 @@ do
 			stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, approachStop)
 			losTag = " [Approach]"
 		elseif isMonster and dist < kiteMin and flatTo.Magnitude > 1.0 then
-			-- ถอยรักษาระยะปลอดภัย (ผีเปรตถอยไกลถึง ~65 studs ก่อนยิง)
 			local awayDir = -flatTo.Unit
 			local sideDir = Vector3.new(-flatTo.Z, 0, flatTo.X).Unit
 			local strafeSign = ((math.floor(now / 2.4) % 2) == 0) and 1 or -1
@@ -3479,13 +3390,11 @@ do
 				losTag = " [Retreat]"
 			end
 		elseif not clearLOS then
-			-- โดนต้นไม้/หิน/เนินบัง -> วิ่งเข้าหาเป้าหมายตรงๆ แทนการเดินสลับซ้ายขวาอยู่กับที่
 			if not isMonster then
 				if dist > 18 then
 					stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, 8)
 					losTag = " [Approach]"
 				else
-					-- อยู่ใกล้แล้วแต่ยังติดหิน/ขอบเนิน -> เบี่ยงด้านเดียวค้างไว้ 2.5 วิพร้อมเดินหน้า
 					if not ctx.losStrafeSign or (now - (ctx.losStrafeAt or 0)) >= 2.5 then
 						ctx.losStrafeAt = now
 						ctx.losStrafeSign = (ctx.losStrafeSign == 1) and -1 or 1
@@ -3531,10 +3440,8 @@ do
 
 		local cooldown = isDuo and 0.16 or (tonumber(cfg.FireCooldown) or 0.45)
 		local activeFireRemote = isDuo and duoGunsShot or gunFire
-		-- ผีเปรต: ถอยออกมาระยะปลอดภัย (>= 46 studs) ก่อนค่อยเริ่มยิง
 		local safeToFire = (not isPreta) or (dist >= 46)
 		local canFireNow = safeToFire and clearLOS and dist <= maxShootRange and activeFireRemote ~= nil and (now - (ctx.lastGunFireTime or 0) >= cooldown)
-		-- หันหน้าเข้าเป้าหมายเฉพาะตอนยืนนิ่งหรือเฟรมที่ยิงจริง เพื่อไม่ให้ขวางการเดิน/Strafe ของ Humanoid:MoveTo
 		if (isStandingStill or canFireNow) and flatTo.Magnitude > 0.2 then
 			myRoot.CFrame = CFrame.lookAt(myPos, Vector3.new(tPos.X, myPos.Y, tPos.Z))
 		end
@@ -3545,7 +3452,6 @@ do
 				ctx._missPendingAt = now
 				ctx._missPendingHp = tHum.Health
 			end
-			-- ดักหน้าเล็กน้อยสำหรับเป้าหมายที่กำลังเคลื่อนที่เพื่อให้ปืนทุกกระบอกยิงโดนแม่นขึ้น
 			local leadAim = aimTarget
 			local okV, tVel = pcall(function() return targetRoot.AssemblyLinearVelocity end)
 			if okV and typeof(tVel) == "Vector3" then
@@ -3586,9 +3492,6 @@ do
 	end
 end
 
--- ==========================================
--- ระบบ Auto Skill (Z / X / C ผ่าน MobileActions)
--- ==========================================
 local skillHelper = {}
 do
 	local function isAttrReady(holder, attrName, useServerTime)
@@ -3646,11 +3549,9 @@ do
 		if not targetModel or not targetModel.Parent or not targetRoot or not targetRoot.Parent then
 			return false
 		end
-		-- เช็คว่าไม่ได้กำลังร่ายสกิลค้างอยู่
 		if char:GetAttribute("SkillCasting") == true or localPlayer:GetAttribute("DuoGunsCasting") == true then
 			return false
 		end
-		-- เช็คระยะ + เส้นสายตา (LOS) + ล็อกทิศทางให้โดนเป้าหมายจริงก่อนกดสกิล
 		if not clearLOS then
 			return false
 		end
@@ -3668,7 +3569,6 @@ do
 		end
 		ctx.gunSkillLocalCD = ctx.gunSkillLocalCD or {}
 
-		-- หันหน้าล็อกเข้าหาเป้าหมายก่อนยิงสกิล และตรวจมุมล็อก (Dot >= 0.90)
 		local myPos = myRoot.Position
 		local tPos = targetRoot.Position
 		local flatTo = Vector3.new(tPos.X - myPos.X, 0, tPos.Z - myPos.Z)
@@ -3714,7 +3614,6 @@ do
 		if not char or not tool or not tool:IsA("Tool") or gunCombat.isGun(tool) then
 			return
 		end
-		-- ถ้ากำลังร่ายสกิลอยู่ อย่ารันคำสั่งซ้ำทิ้ง
 		if char:GetAttribute("SkillCasting") == true then
 			return
 		end
@@ -3731,7 +3630,6 @@ do
 
 		local firedKey = nil
 		if isDuo then
-			-- DuoSwords: เช็กปลดล็อกและคูลดาวน์ทีละสกิล (Z / X / C) ก่อนยิงจริง
 			if now >= (ctx.skillLocalCD.Z or 0)
 				and isSwordSkillZUnlocked(tool)
 				and checkSkillCooldownReady(char, tool, "DuoSwordSkillReadyAt", false)
@@ -3754,7 +3652,6 @@ do
 				firedKey = "C"
 			end
 		elseif hasAkom then
-			-- อาคม (มีเฉพาะ Z และ X): ใช้เวลาเซิร์ฟเวอร์ (GetServerTimeNow) และไม่กด X ซ้ำตอนเกราะยังไม่หมด
 			local barrierUntil = tonumber(char:GetAttribute("AkomBarrierUntil")) or 0
 			local barrierActive = (barrierUntil > 0 and workspace:GetServerTimeNow() < barrierUntil)
 			if now >= (ctx.skillLocalCD.Z or 0)
@@ -3770,7 +3667,6 @@ do
 				firedKey = "X"
 			end
 		else
-			-- มีด/ดาบทั่วไป (มีเฉพาะสกิล Z ถ้าปลดล็อกแล้วเท่านั้น ไม่รัน X/C ทิ้ง)
 			if now >= (ctx.skillLocalCD.Z or 0)
 				and isSwordSkillZUnlocked(tool)
 				and checkSkillCooldownReady(char, tool, "SwordSkillReadyAt", false)
@@ -3957,7 +3853,6 @@ local function equipSelectedGunWeapon(humanoid, activeFlagFn)
 	return equipToolAndWait(humanoid, tool, activeFlagFn)
 end
 
--- จำแนกเป้าหมายภาคพื้น (Ground -> Melee) vs เป้าหมายบิน (Flying -> Gun)
 local function isFlyingTarget(model, root, hum)
 	if not model then
 		return false
@@ -3992,8 +3887,6 @@ local function isFlyingTarget(model, root, hum)
 	return false
 end
 
--- เลือกและถืออาวุธอัตโนมัติตามประเภทเป้าหมาย: Flying -> Gun (fallback Melee), Ground -> Melee (fallback Gun)
--- หากระบุ forcedMode ("Melee" หรือ "Gun") จะบังคับใช้โหมดนั้นก่อน
 local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum, activeFlagFn, forcedMode, preferredGunType)
 	local flying = isFlyingTarget(targetModel, targetRoot, targetHum)
 	local isPreta = (targetModel ~= nil and string.find(string.lower(targetModel.Name), "preta", 1, true) ~= nil)
@@ -4008,11 +3901,9 @@ local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum
 				return eqGun, "gun", flying
 			end
 		end
-		-- ผีเปรตใช้ปืนไรเฟิลยิงอย่างเดียว ห้ามถือมีดวิ่งเข้าไปบวก
 		if isPreta then
 			return nil, "no_gun", flying
 		end
-		-- Fallback: ไม่มีปืนหรือกระสุนหมด -> ลองถืออาวุธประชิด
 		local meleeTool = equipSelectedMeleeWeapon(humanoid, activeFlagFn)
 		if meleeTool then
 			return meleeTool, "melee", flying
@@ -4023,7 +3914,6 @@ local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum
 		if meleeTool then
 			return meleeTool, "melee", flying
 		end
-		-- Fallback: ไม่มีอาวุธประชิด -> ใช้ปืนแทน
 		local gunTool = gunCombat.selectGunForCombat(preferredGunType or "Selected", distToTarget, isPreta, flying)
 		if gunTool and gunCombat.isGun(gunTool) and gunCombat.hasAmmo(gunTool) then
 			local eqGun = equipToolAndWait(humanoid, gunTool, activeFlagFn)
@@ -4080,7 +3970,6 @@ local function getModelRoot(model)
 		or model:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- นับจำนวนมอนสเตอร์/กองโจรเดินพื้นรอบตัวในระยะที่กำหนด (ใช้เช็กเงื่อนไข > 2 ตัวก่อนกดสกิล)
 function skillHelper.countNearbyGroundMonsters(myPos, radius)
 	local rMax = tonumber(radius) or 22
 	local count = 0
@@ -4118,9 +4007,6 @@ function skillHelper.countNearbyGroundMonsters(myPos, radius)
 	return count
 end
 
--- ==========================================
--- หมวด Pran: Auto Farm Animals
--- ==========================================
 local function getNearestAliveAnimal(myPos, skipUntilMap)
 	local now = os.clock()
 	local bestAnimal, bestHum, bestRoot = nil, nil, nil
@@ -4193,7 +4079,7 @@ local function startAutoFarmAnimalsLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or sleepSystem.isBusy or forestNpcSystem.isBusy then
+			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.chest or sleepSystem.isBusy or forestNpcSystem.isBusy then
 				farmBusy.animal = false
 				task.wait(0.08)
 				continue
@@ -4270,7 +4156,7 @@ local function startAutoFarmAnimalsLoop()
 					continue
 				end
 
-				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or sleepSystem.isBusy or forestNpcSystem.isBusy then
+				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.chest or sleepSystem.isBusy or forestNpcSystem.isBusy then
 					farmBusy.animal = false
 					lastProgressTime = os.clock()
 					task.wait(0.08)
@@ -4319,7 +4205,6 @@ local function startAutoFarmAnimalsLoop()
 						end
 					end
 
-					-- ตรวจผลนัดก่อนหน้าก่อนยิงนัดใหม่: เล็งตัวก่อน -> ไม่โดนลองยิงหัว -> ยิงหัวไม่โดนให้ย้ายตัวเลย
 					if aHum.Health < lastHp then
 						lastHp = aHum.Health
 						lastProgressTime = now
@@ -4403,7 +4288,6 @@ local function startAutoFarmAnimalsLoop()
 						break
 					end
 
-					-- อย่าเพิ่งฟันถ้าเป้าหมายอยู่บนขั้นดินสูงกว่าเรา (ให้กระโดดขึ้นไปก่อน จะได้ไม่โดนล็อกกระโดด)
 					local canSwing = (dist <= 5.8) and (heightDiff <= 1.6) and (not stepAhead or dist <= 3.2)
 					if canSwing then
 						if state.animalUseSkill then
@@ -4432,11 +4316,6 @@ local function startAutoFarmAnimalsLoop()
 		end
 	end)
 end
-
--- ==========================================
--- หมวด Pran: Auto Farm Monsters (Ghosts + Beasts + Preta/SueaSaming)
--- ==========================================
--- (bossFarmEngaged ประกาศไว้ด้านบนเพื่อให้ทุกลูปฟาร์มหยุดรอเมื่อบอสเกิด)
 
 local function getNearestAliveMonster(myPos, skipUntilMap, excludeBosses)
 	local now = os.clock()
@@ -4506,7 +4385,6 @@ local function startAutoFarmMonstersLoop()
 				continue
 			end
 
-			-- เมื่อเปิด Auto Farm Monsters อย่างเดียวจะตีเฉพาะมอนทั่วไป (ไม่ตีบอส) และถ้าเปิดคู่ Bosses จะปล่อยให้ Bosses ตีบอสก่อน
 			local monster, mHum, mRoot = getNearestAliveMonster(myRoot.Position, skipUntilMap, true)
 			if not monster then
 				farmBusy.monster = false
@@ -4605,7 +4483,6 @@ local function startAutoFarmMonstersLoop()
 				lastSampleTime = now
 
 				if gunCombat.isGun(tool) then
-					-- กฎยิงตัวใกล้ก่อน: เช็กทุก 0.2 วิ ถ้ามีมอนตัวอื่นใกล้กว่า (>= 2.5m) หรือพุ่งเข้ามาใกล้ (<= 18m) ให้สลับมายิงตัวใกล้ทันที
 					if now - lastNearestCheck >= 0.20 then
 						lastNearestCheck = now
 						local nearMonster, _, nearRoot = getNearestAliveMonster(myRoot.Position, skipUntilMap, true)
@@ -4631,7 +4508,6 @@ local function startAutoFarmMonstersLoop()
 							break
 						end
 					else
-						-- สกิลของปืน: ไม่ต้องรอโดนรุม คูลดาวน์เสร็จ + ล็อกโดนระยะ + LOS โล่ง -> กดใช้ทันที!
 						if state.monsterUseSkill then
 							skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, monster, mRoot, gDist, gunLOS, true)
 						end
@@ -4690,9 +4566,6 @@ local function startAutoFarmMonstersLoop()
 	end)
 end
 
--- ==========================================
--- หมวด Pran: Auto Farm Bosses (แยกตรรกะเฉพาะบอสแต่ละตัวและแต่ละเฟส) + Auto Bandits
--- ==========================================
 function gunCombat.isKahukClone(model, hum)
 	if not model then return false end
 	local ln = string.lower(model.Name or "")
@@ -4715,7 +4588,6 @@ function gunCombat.isKahukClone(model, hum)
 	if root and root:IsA("BasePart") and root.Transparency >= 0.45 then
 		return true
 	end
-	-- ถ้ามีกระหังหลายตัวพร้อมกันในแมพ ตัวที่มี MaxHealth ต่ำกว่าตัวสูงสุดอย่างชัดเจนคือร่างแยก
 	local maxKahukHp = 0
 	forEachAliveMonster(function(m, h)
 		if m and h and string.find(string.lower(m.Name or ""), "kahuk", 1, true) then
@@ -4751,7 +4623,6 @@ function gunCombat.isSamingFake(model, hum)
 	then
 		return true
 	end
-	-- ถ้ามีเสือสมิงหลายตัวพร้อมกัน ตัวที่ MaxHealth ต่ำกว่าตัวหลักคือร่างปลอม
 	local maxSamingHp = 0
 	forEachAliveMonster(function(m, h)
 		if m and h then
@@ -4787,7 +4658,6 @@ local function getNearestAliveBoss(myPos, skipUntilMap)
 		end
 		local dist = (root.Position - myPos).Magnitude
 
-		-- 1) ร่างปลอม/แปลงร่างของเสือสมิง -> จัดการก่อนจากระยะปลอดภัย
 		if gunCombat.isSamingFake(model, hum) then
 			if dist < fakeDist then
 				fakeDist = dist
@@ -4797,7 +4667,6 @@ local function getNearestAliveBoss(myPos, skipUntilMap)
 		end
 
 		if isBossMonster(model, hum, ghostsFolder) then
-			-- 2) กระหังร่างแยก -> ข้าม ยิงเฉพาะตัวจริงเท่านั้น!
 			if gunCombat.isKahukClone(model, hum) then
 				return true
 			end
@@ -4815,7 +4684,6 @@ local function getNearestAliveBoss(myPos, skipUntilMap)
 	return bestModel, bestHum, bestRoot
 end
 
--- ลูป Auto ฆ่าโจรป่า (Auto Bandits): ใช้ปืนพกคู่เป็นหลัก (ไกลเกินระยะสลับไรเฟิล) + กดสกิล + รักษาระยะ & แดชหลบ
 local function startAutoFarmBanditsLoop()
 	local skipUntilMap = {}
 
@@ -4920,7 +4788,6 @@ local function startAutoFarmBanditsLoop()
 					tool = nextTool
 				end
 
-				-- แดชหลบเมื่อโดนโจรยิง/เลือดลด หรือโจรเข้าประชิด (< 18m)
 				if myHum.Health < lastMyHp or distNow < 18 then
 					local flatAway = Vector3.new(myRoot.Position.X - bRoot.Position.X, 0, myRoot.Position.Z - bRoot.Position.Z)
 					local side = (flatAway.Magnitude > 0.1) and Vector3.new(-flatAway.Z, 0, flatAway.X).Unit or myRoot.CFrame.RightVector
@@ -4937,7 +4804,6 @@ local function startAutoFarmBanditsLoop()
 					elseif gunRes == "out_of_ammo" then
 						break
 					end
-					-- กดสกิลอาวุธปืนขณะสู้โจรป่า (เช็กระยะ + LOS + ล็อกเป้า)
 					skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, bandit, bRoot, gDist, gunLOS, true)
 				end
 
@@ -4983,7 +4849,6 @@ local function startAutoFarmBossesLoop()
 				continue
 			end
 
-			-- Auto Boss (ลำดับ #3): อยู่เหนือ Treehouse & Sleep (#4)
 			if killAuraEngaged then
 				bossFarmEngaged = false
 				task.wait(0.08)
@@ -5090,7 +4955,6 @@ local function startAutoFarmBossesLoop()
 					continue
 				end
 
-				-- ถ้าร่างปลอมของเสือสมิงโผล่ระหว่างสู้ตัวหลัก ให้เบรกไปยิงร่างปลอมก่อนทันที!
 				if not gunCombat.isSamingFake(boss, bHum) and gunCombat.getSamingPhase(boss) >= 1 then
 					local prioBoss, prioHum = getNearestAliveBoss(myRoot.Position, skipUntilMap)
 					if prioBoss and prioBoss ~= boss and gunCombat.isSamingFake(prioBoss, prioHum) then
@@ -5133,7 +4997,6 @@ local function startAutoFarmBossesLoop()
 				local bossLabel = (stratTag == "SamingFake") and (boss.Name .. " [FAKE]")
 					or ((samingPhase >= 1) and string.format("%s [P%d]", boss.Name, samingPhase) or boss.Name)
 
-				-- แดชหลบอัตโนมัติ: ผีเปรตเข้าใกล้ (< 44m) หรือ เสือสมิงพุ่งเข้าหา (ความเร็ว > 26 หรือเลือดลด)
 				local bossSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 				local needDashDodge = (stratTag == "Preta" and curDistToBoss < 44)
 					or (samingPhase >= 1 and ((bossSpeed > 26 and curDistToBoss < 26) or (samingPhase >= 2 and curDistToBoss < 20) or myHum.Health < lastMyHp))
@@ -5161,7 +5024,6 @@ local function startAutoFarmBossesLoop()
 							break
 						end
 					else
-						-- บอสโหมดปืน (เช่น เสือสมิง เฟส 2-3 / กระหัง / กระสือ): กดสกิลปืนอัตโนมัติเมื่อคูลดาวน์เสร็จ + ล็อกโดนระยะ + LOS โล่ง
 						skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, boss, bRoot, gDist, gunLOS, true)
 						local dCheck = gDist or (bPos - myRoot.Position).Magnitude
 						if setPranStatus and gunRes == "ok" then
@@ -5196,7 +5058,6 @@ local function startAutoFarmBossesLoop()
 
 					local canSwing = (dist <= 6.8) and (heightDiff <= 3.0) and (not stepAhead or dist <= 3.8)
 					if canSwing then
-						-- เสือสมิง เฟส 1: ใช้มีด + กดสกิลอาวุธอัตโนมัติ
 						skillHelper.tryUseSkills(ctx, char, tool, true)
 						if now - lastActivateTime >= 0.16 then
 							lastActivateTime = now
@@ -5222,9 +5083,6 @@ local function startAutoFarmBossesLoop()
 	end)
 end
 
--- ==========================================
--- หมวด Pran: Monster Kill Aura (Priority #1 เหนือทุก Auto Farm - Ghosts + Beasts + Preta/SueaSaming)
--- ==========================================
 local function startMonsterKillAuraLoop()
 	task.spawn(function()
 		local lastActivateTime = 0
@@ -5232,7 +5090,7 @@ local function startMonsterKillAuraLoop()
 		local kaCtx = {}
 		local lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
 		local lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
-		local lastWeaponMode = nil -- "Gun" | "Melee"
+		local lastWeaponMode = nil
 		local lastWeaponSwitchAt = 0
 
 		local function isPretaTarget(m)
@@ -5288,7 +5146,6 @@ local function startMonsterKillAuraLoop()
 					local d = (root.Position - myPos).Magnitude
 					local flatD = Vector3.new(root.Position.X - myPos.X, 0, root.Position.Z - myPos.Z).Magnitude
 					if isFlyingTarget(model, root, hum) then
-						-- ตัวบิน: ใช้ระยะแนวราบ (detectRange + 25m) และระยะ 3D <= 140m เพื่อจับตัวที่บินอยู่เหนือหัวได้
 						if flatD <= (detectRange + 25) and d <= bestFlyDist then
 							bestFlyDist = d
 							bestFly = model
@@ -5313,8 +5170,6 @@ local function startMonsterKillAuraLoop()
 				return true
 			end)
 
-			-- รวมกองโจร (workspace.Bandits) เข้าในลิสต์เป้าหมายของ Kill Aura ด้วย:
-			-- ตัวใกล้ (<= detectRange) ใช้มีดตีปกติ, ตัวไกล (> detectRange สูงสุด 220m เช่น กองโจรปืน) ใช้ปืนยิง!
 			local farBandit, farBanditHum, farBanditRoot, farBanditDist = nil, nil, nil, 220
 			local banditsFolder = workspace:FindFirstChild("Bandits")
 			if banditsFolder then
@@ -5348,7 +5203,6 @@ local function startMonsterKillAuraLoop()
 				end
 			end
 
-			-- รักษาล็อกตัวบินเดิมไว้จนกว่าจะยิงตาย (ไม่ปล่อยหลุดตอนมันบินขึ้นสูงเกินระยะ Aura)
 			if lockedFlying then
 				if not isTargetAlive(lockedFlying, lockedFlyingHum, lockedFlyingRoot) then
 					lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
@@ -5360,7 +5214,6 @@ local function startMonsterKillAuraLoop()
 				end
 			end
 
-			-- ตรวจสอบเป้าหมายที่ล็อกค้างไว้ (ป้องกันการสลับเป้าหมาย + สลับมีด/ปืนรัวๆ ระหว่างผีเปรต/เสือสมิง กับผีตัวเล็ก)
 			if lockedTarget then
 				if not isTargetAlive(lockedTarget, lockedTargetHum, lockedTargetRoot) then
 					lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
@@ -5378,25 +5231,20 @@ local function startMonsterKillAuraLoop()
 			local forceFarGun = false
 			local chosenModel, chosenHum, chosenRoot, chosenDist = nil, nil, nil, math.huge
 
-			-- ลำดับความสำคัญแบบมี Hysteresis (กันสลับมีด-ปืนรัวๆ):
-			-- 1) ถ้ากำลังตีตัวประชิดด้วยมีดอยู่แล้ว ให้ล็อกตัวเดิมไว้จนกว่าจะตายหรือหนีไกล > 16m
 			if lockedTarget and not isPretaTarget(lockedTarget) and not isFlyingTarget(lockedTarget, lockedTargetRoot, lockedTargetHum)
 				and lastWeaponMode == "Melee"
 				and (lockedTargetRoot.Position - myPos).Magnitude <= 16
 			then
 				chosenModel, chosenHum, chosenRoot = lockedTarget, lockedTargetHum, lockedTargetRoot
 				chosenDist = (lockedTargetRoot.Position - myPos).Magnitude
-			-- 2) ถ้ามีมอนสเตอร์พื้น (ไม่ใช่ผีเปรต) เข้ามาประชิดตัวมาก (<= 10m) ให้เคลียร์ตัวประชิดก่อน
 			elseif bestCloseMelee and bestCloseRoot then
 				chosenModel, chosenHum, chosenRoot, chosenDist = bestCloseMelee, bestCloseHum, bestCloseRoot, bestCloseDist
-			-- 3) ถ้ามีเป้าหมายที่ล็อกไว้แล้ว (เช่น ผีเปรตตอนกำลังถอยยิงที่ 46-58m หรือเสือสมิง) ให้ล็อกต่อไปจนตาย ไม่โดนผีตัวเล็กที่อยู่ไกล 15-30m แย่งเป้าสลับมีด-ปืนรัวๆ
 			elseif lockedTarget and lockedTargetRoot then
 				chosenModel, chosenHum, chosenRoot = lockedTarget, lockedTargetHum, lockedTargetRoot
 				chosenDist = (lockedTargetRoot.Position - myPos).Magnitude
 				if isFlyingTarget(chosenModel, chosenRoot, chosenHum) then
 					forceFarGun = true
 				end
-			-- 4) ล็อกตัวบินเดิม / ตัวบินใหม่
 			elseif lockedFlying and lockedFlyingRoot then
 				chosenModel, chosenHum, chosenRoot = lockedFlying, lockedFlyingHum, lockedFlyingRoot
 				chosenDist = (lockedFlyingRoot.Position - myPos).Magnitude
@@ -5405,10 +5253,8 @@ local function startMonsterKillAuraLoop()
 				lockedFlying, lockedFlyingHum, lockedFlyingRoot = bestFly, bestFlyHum, bestFlyRoot
 				chosenModel, chosenHum, chosenRoot, chosenDist = bestFly, bestFlyHum, bestFlyRoot, bestFlyDist
 				forceFarGun = true
-			-- 5) มอนสเตอร์พื้นในระยะ detectRange
 			elseif bestMonster and bestRoot then
 				chosenModel, chosenHum, chosenRoot, chosenDist = bestMonster, bestHum, bestRoot, bestDist
-			-- 6) กองโจรระยะไกล
 			elseif farBandit and farBanditRoot then
 				chosenModel, chosenHum, chosenRoot, chosenDist = farBandit, farBanditHum, farBanditRoot, farBanditDist
 				forceFarGun = true
@@ -5435,7 +5281,6 @@ local function startMonsterKillAuraLoop()
 					kaForcedMode = "Gun"
 					kaGunPref = "DuoGun"
 				elseif state.autoFarmMonsters and state.monsterWeaponMode == "Gun" then
-					-- เปิด Auto Farm Monsters โหมดปืนคู่กับ Kill Aura -> ใช้อาวุธปืนสอดคล้องกัน ไม่สลับถือมีดไปมารัวๆ
 					kaForcedMode = "Gun"
 				elseif state.autoFarmBandits then
 					kaForcedMode = "Gun"
@@ -5478,10 +5323,8 @@ local function startMonsterKillAuraLoop()
 
 				if tool and tool.Parent == char and isMeleeTool(tool) and bestRoot.Parent and myRoot.Parent then
 					local mPos = bestRoot.Position
-					-- มอนสเตอร์เดินพื้นเข้ามาในระยะ -> วิ่งเข้าไปหาทันที ไม่ยืนรอกับที่
 					local curDist, heightDiff, stepAhead = stepChaseMovement(kaCtx, char, myHum, myRoot, mPos, nil, 5.2)
 
-					-- หันหน้าเข้าหามอนสเตอร์เฉพาะตอนเข้าใกล้ระยะฟัน เพื่อไม่ให้ขวางการวิ่งไล่
 					if curDist <= 7.2 then
 						local curPos = myRoot.Position
 						local flat = Vector3.new(mPos.X - curPos.X, 0, mPos.Z - curPos.Z)
@@ -5519,7 +5362,6 @@ local function startMonsterKillAuraLoop()
 				lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
 				lastWeaponMode = nil
 
-				-- เก็บของดรอปจากกองโจร (workspace.BanditDrops) อัตโนมัติเมื่อเคลียร์มอนรอบตัวหมดแล้ว
 				local banditDropsFolder = workspace:FindFirstChild("BanditDrops")
 				local dropTarget, dropPart, dropPrompt, dropDist = nil, nil, nil, 85
 				if banditDropsFolder and not sleepSystem.isBusy and not autoEatEngaged then
@@ -5595,7 +5437,6 @@ local function startMonsterKillAuraLoop()
 		end
 	end)
 end
--- ==========================================
 local function getPromptWorldPos(prompt)
 	if not prompt or not prompt.Parent then
 		return nil
@@ -5620,7 +5461,6 @@ local function getKeyCountForTier(tier)
 	if attrVal ~= nil then
 		return attrVal
 	end
-	-- fallback นับจาก Tool ในกระเป๋าที่มี Attribute DigKeyTier
 	local function checkContainer(container)
 		if not container then return 0 end
 		for _, c in ipairs(container:GetChildren()) do
@@ -5771,7 +5611,6 @@ local function findNearestDigTarget(myPos, skipUntilMap, filterMode)
 				if not skipUntil or now >= skipUntil then
 					local tier = getPromptChestTier(desc, targetKey)
 					if isOpenChest then
-						-- กรอง Tier กล่องที่ผู้ใช้เลือก (T1 / T2 / T3) + เช็กกุญแจ
 						if tier and state.chestTierFilter and state.chestTierFilter[tier] == false then
 							continue
 						end
@@ -5795,7 +5634,6 @@ local function findNearestDigTarget(myPos, skipUntilMap, filterMode)
 		end
 	end
 
-	-- สแกนเฉพาะโฟลเดอร์จุดขุดและโมเดล DigSite ระดับบนก่อน (เลี่ยงการสแกน workspace:GetDescendants() ทั้งแมพที่กิน CPU สูง)
 	local digFolder = workspace:FindFirstChild("DigSites")
 	local localDigFolder = workspace:FindFirstChild("LocalDigSites")
 	if digFolder then scanContainer(digFolder) end
@@ -5839,7 +5677,7 @@ local function triggerPromptSafely(prompt)
 	if started then
 		local t0 = os.clock()
 		local waitDur = hold + 0.18
-		while isRunning and (state.autoDigChests or state.autoOpenChests) and not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.bandit and not farmBusy.animal and not sleepSystem.isBusy and not forestNpcSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() and prompt.Parent and prompt.Enabled and (os.clock() - t0) < waitDur do
+		while isRunning and (state.autoDigChests or state.autoOpenChests) and not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.bandit and (farmBusy.chest or not farmBusy.animal) and not sleepSystem.isBusy and not forestNpcSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() and prompt.Parent and prompt.Enabled and (os.clock() - t0) < waitDur do
 			task.wait(0.05)
 		end
 		pcall(function()
@@ -5854,14 +5692,13 @@ local function triggerPromptSafely(prompt)
 	return false
 end
 
--- รอจนกว่าอนิเมชันขุดจะจบ (DigPrompt.Enabled จะปิดระหว่างขุด 2-4 วิ แล้วค่อยเปิดใหม่เป็นสเตจถัดไป)
 local function waitUntilDigStageReady(targetKey, sitePos, prevActionText, timeoutSec)
 	local t0 = os.clock()
 	local sawDisabled = false
 	local goneSince = nil
 
 	while isRunning and (state.autoDigChests or state.autoOpenChests) and (os.clock() - t0) < timeoutSec do
-		if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or sleepSystem.isBusy or forestNpcSystem.isBusy then
+		if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or (not farmBusy.chest and farmBusy.animal) or sleepSystem.isBusy or forestNpcSystem.isBusy then
 			return nil, "killaura"
 		end
 		if autoEatEngaged then
@@ -5872,7 +5709,6 @@ local function waitUntilDigStageReady(targetKey, sitePos, prevActionText, timeou
 		end
 		local p = findPromptInTarget(targetKey, sitePos, true)
 		if not p or not p.Parent then
-			-- เผื่อกรณีเปลี่ยน Model/Tier ระหว่างขุด: รอ grace period 0.9 วิ สแกน LocalDigSites / DigSites รอบ sitePos ก่อนถือว่าหายจริง
 			if not goneSince then
 				goneSince = os.clock()
 			elseif (os.clock() - goneSince) >= 0.9 then
@@ -5886,14 +5722,12 @@ local function waitUntilDigStageReady(targetKey, sitePos, prevActionText, timeou
 		if not p.Enabled then
 			sawDisabled = true
 		else
-			-- ถ้า ActionText เปลี่ยนไปเป็นสเตจถัดไปแล้ว หรือเพิ่งกลับมา Enabled หลังจบอนิเมชันขุด
 			if p.ActionText ~= prevActionText then
 				return p, "changed"
 			end
 			if sawDisabled then
 				return p, "reenabled"
 			end
-			-- ถ้าผ่านไป 1.5 วิแล้วยัง Enabled และข้อความเดิมเป๊ะ แสดงว่ารอบนั้นอาจยังไม่ติด ให้ลองกดซ้ำได้
 			if (os.clock() - t0) >= 1.5 then
 				return p, "unchanged"
 			end
@@ -5947,6 +5781,7 @@ local function startAutoDigChestsLoop()
 		while isRunning do
 			if currentZone ~= "Pran" or (not state.autoDigChests and not state.autoOpenChests) or soloGuard.paused then
 				farmBusy.dig = false
+				farmBusy.chest = false
 				activeDigTarget = nil
 				activeDigPos = nil
 				task.wait(currentZone ~= "Pran" and 1 or 0.2)
@@ -5956,6 +5791,7 @@ local function startAutoDigChestsLoop()
 			local canDigNow, canChestNow = getTimeAllowedModes()
 			if not canDigNow and not canChestNow then
 				farmBusy.dig = false
+				farmBusy.chest = false
 				activeDigTarget = nil
 				activeDigPos = nil
 				if not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.bandit and not farmBusy.animal and not sleepSystem.isBusy and not forestNpcSystem.isBusy then
@@ -5970,8 +5806,9 @@ local function startAutoDigChestsLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or sleepSystem.isBusy or forestNpcSystem.isBusy then
+			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or sleepSystem.isBusy or forestNpcSystem.isBusy or (farmBusy.animal and not canChestNow) then
 				farmBusy.dig = false
+				farmBusy.chest = false
 				task.wait(0.08)
 				continue
 			end
@@ -5994,7 +5831,6 @@ local function startAutoDigChestsLoop()
 			local targetKey, prompt, targetPos = nil, nil, nil
 			local curTaskIsChest = false
 
-			-- หากเคยเริ่มขุดหลุมค้างไว้แล้วโดนขัดจังหวะ (เฉพาะตอนที่โหมดขุดหลุมยังทำงานได้อยู่)
 			if canDigNow and (activeDigTarget or activeDigPos) then
 				local resumePrompt = findPromptInTarget(activeDigTarget, activeDigPos, false)
 				if not resumePrompt then
@@ -6036,7 +5872,6 @@ local function startAutoDigChestsLoop()
 			end
 
 			if not prompt or not targetPos then
-				-- ถ้าเปิด Auto เปิดกล่อง และถึงช่วงเวลา -> หากล่องตาม Tier ที่เลือกก่อน
 				if canChestNow then
 					local ck, cp, cpos = findNearestDigTarget(myRoot.Position, skipUntilMap, "chest")
 					if cp and cpos then
@@ -6044,8 +5879,7 @@ local function startAutoDigChestsLoop()
 						curTaskIsChest = true
 					end
 				end
-				-- ถ้าไม่เจอกล่อง (หรือไม่ได้เปิดโหมดเปิดกล่อง) และโหมดขุดหลุมทำงานอยู่ -> หาหลุมขุด
-				if (not prompt or not targetPos) and canDigNow then
+				if (not prompt or not targetPos) and canDigNow and not farmBusy.animal then
 					local dk, dp, dpos = findNearestDigTarget(myRoot.Position, skipUntilMap, "dig")
 					if dp and dpos then
 						targetKey, prompt, targetPos = dk, dp, dpos
@@ -6056,7 +5890,8 @@ local function startAutoDigChestsLoop()
 
 			if not prompt or not targetPos then
 				farmBusy.dig = false
-				if not sleepSystem.isBusy then
+				farmBusy.chest = false
+				if not sleepSystem.isBusy and not farmBusy.animal then
 					if setPranStatus then
 						local emptyMsg = (canChestNow and not canDigNow) and "No matching Chests found"
 							or "No DigSites found"
@@ -6069,7 +5904,6 @@ local function startAutoDigChestsLoop()
 				continue
 			end
 
-			-- ทั้งโหมดขุดหลุมและโหมดเปิดกล่องต้องถือพลั่ว (Shovel) ตามเงื่อนไขของเกม
 			local shovel = findToolByName("Shovel", false)
 			if not shovel then
 				if setPranStatus then
@@ -6109,13 +5943,20 @@ local function startAutoDigChestsLoop()
 				if (curTaskIsChest and not okChestNow) or (not curTaskIsChest and not okDigNow) then
 					break
 				end
-				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or sleepSystem.isBusy or forestNpcSystem.isBusy then
+				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or (not curTaskIsChest and farmBusy.animal) or sleepSystem.isBusy or forestNpcSystem.isBusy then
 					farmBusy.dig = false
+					farmBusy.chest = false
 					lastProgressTime = os.clock()
 					task.wait(0.08)
 					continue
 				end
-				farmBusy.dig = true
+				if curTaskIsChest then
+					farmBusy.chest = true
+					farmBusy.dig = false
+				else
+					farmBusy.dig = true
+					farmBusy.chest = false
+				end
 
 				if autoEatEngaged then
 					lastProgressTime = os.clock()
@@ -6158,7 +5999,6 @@ local function startAutoDigChestsLoop()
 				task.wait(0.05)
 			end
 
-			-- หยุดเดินแล้วทำลำดับ: โหมดขุดหลุม -> ขุดครบ 3 ขั้นแล้วหยุด (ไม่เปิดกล่อง) | โหมดเปิดกล่อง -> เปิดเฉพาะกล่อง
 			if reached and isRunning and ((curTaskIsChest and state.autoOpenChests) or (not curTaskIsChest and state.autoDigChests)) and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() then
 				setGameSprinting(false)
 				if myHum.Parent and myRoot.Parent then
@@ -6186,7 +6026,6 @@ local function startAutoDigChestsLoop()
 					local lowerAct = string.lower(actText)
 					local isOpenStage = string.find(lowerAct, "open") ~= nil or string.find(lowerAct, "เปิด") ~= nil
 
-					-- โหมดขุดหลุมอย่างเดียว: พอขุดจนกลายเป็นกล่องให้หยุดทันที ไม่เปิดกล่อง!
 					if not curTaskIsChest and isOpenStage then
 						activeDigTarget = nil
 						activeDigPos = nil
@@ -6195,7 +6034,6 @@ local function startAutoDigChestsLoop()
 						end
 						break
 					end
-					-- โหมดเปิดกล่องอย่างเดียว: ถ้าไม่ใช่ขั้นเปิดกล่องให้หยุดทันที
 					if curTaskIsChest and not isOpenStage then
 						break
 					end
@@ -6213,7 +6051,6 @@ local function startAutoDigChestsLoop()
 							skipUntilMap[targetKey] = os.clock() + 30
 							break
 						end
-						-- ถือพลั่ว (Shovel) ก่อนเปิดกล่องเสมอ (ถ้ากดรอบแรกไม่ติดค่อยลองถือ Tool กุญแจ Tier นั้น)
 						if stuckSameCount >= 1 and tier then
 							local keyTool = findKeyToolByTier(tier)
 							if keyTool and keyTool.Parent ~= char then
@@ -6239,7 +6076,6 @@ local function startAutoDigChestsLoop()
 						break
 					end
 
-					-- เช็คระยะ: หากโดนตี/กระเด็นเกินระยะกด ให้คง activeDigTarget ไว้แล้วเบรกเพื่อให้เดินกลับไปขุดต่อทันที
 					local pPos = getPromptWorldPos(activePrompt)
 					if pPos and myRoot.Parent then
 						local dNow = (pPos - myRoot.Position).Magnitude
@@ -6266,12 +6102,10 @@ local function startAutoDigChestsLoop()
 					end
 
 					if isOpenStage then
-						-- หลังสั่งเปิดกล่อง รอให้ Prompt ปิดลง (เปิดสำเร็จ)
 						local nextP, reason = waitUntilDigStageReady(targetKey, sitePos, actText, 3.0)
 						if reason == "killaura" or reason == "autoeat" or reason == "possessed" then
 							break
 						elseif not nextP then
-							-- เปิดกล่องเสร็จเรียบร้อย!
 							activeDigTarget = nil
 							activeDigPos = nil
 							if setPranStatus then
@@ -6291,7 +6125,6 @@ local function startAutoDigChestsLoop()
 							activePrompt = nextP
 						end
 					else
-						-- ขั้นขุดดิน: รอจนจบอนิเมชันขุด (สูงสุด 7 วิ) จน Prompt กลับมาเปิดเป็นสเตจถัดไป (1/3 -> 2/3 -> Open chest)
 						local nextP, reason = waitUntilDigStageReady(targetKey, sitePos, actText, 7.0)
 						if reason == "killaura" or reason == "autoeat" or reason == "possessed" then
 							break
@@ -6328,15 +6161,9 @@ local function startAutoDigChestsLoop()
 	end)
 end
 
--- ==========================================
--- หมวด Lobby: ระบบ Auto Roll Perk (สุ่มจนกว่า Soul Orbs จะหมด)
--- ==========================================
 local setPerkStatus
 local setAutoRollToggleState
 
--- ==========================================
--- ตัวช่วย "หยุดเมื่อได้ Perk ที่ต้องการ" (อ่านรายชื่อ Perk จาก Catalog ของเกม)
--- ==========================================
 local perkTools = { list = {}, byId = {}, rank = {} }
 do
 	local RARITY_ORDER = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical" }
@@ -6382,7 +6209,7 @@ do
 		table.sort(perkTools.list, function(a, b)
 			local ra, rb = perkTools.rank[a.rarity] or 0, perkTools.rank[b.rarity] or 0
 			if ra ~= rb then
-				return ra > rb -- หายากอยู่บนสุด
+				return ra > rb
 			end
 			return a.name < b.name
 		end)
@@ -6393,7 +6220,6 @@ do
 		return e and e.name or tostring(id)
 	end
 
-	-- คืนค่า true ถ้า perkId นี้ตรงเป้าหมาย (ติ๊กเลือกชื่อไว้ หรือระดับหายากถึงเกณฑ์ที่ตั้งไว้)
 	function perkTools.isTarget(id)
 		id = tostring(id)
 		if state.perkTargets[id] then
@@ -6477,9 +6303,6 @@ local function sleepInterruptible(seconds, checkFn)
 	end
 end
 
--- ==========================================
--- หมวด Lobby: ระบบ Auto ขายเนื้อสัตว์ & Auto ซื้อกระสุน (ShopNPC / Mr.Game)
--- ==========================================
 local lobbyShop = { isBusy = false, setStatusUI = nil }
 do
 	local MEAT_SPECIES_LIST = { "Boar", "Deer", "Eagle", "Owl", "Peacock", "Rabbit", "Rooster", "Songbird", "Tiger" }
@@ -6741,7 +6564,6 @@ do
 					end
 				end
 			else
-				-- Fallback เมื่อ Pathfinding หาเส้นทางไม่ได้: วิ่งสั้นๆ + หลบสิ่งกีดขวางแล้วลองคำนวณเส้นทางใหม่
 				local lastPos = myRoot.Position
 				local tStep = os.clock()
 				setChaseDriveTarget(destPos, 0.35)
@@ -6823,7 +6645,6 @@ do
 					continue
 				end
 
-				-- 1. ขายเนื้อสัตว์ทั้งหมดก่อนเพื่อรับ GhoulCoins
 				if isRunning and state.autoSellMeat and lobbyShop.getTotalRawMeat() > 0 then
 					setStatus("Selling all meat...", Color3.fromRGB(245, 205, 110))
 					local okSell, resSell = pcall(function()
@@ -6837,7 +6658,6 @@ do
 					task.wait(0.35)
 				end
 
-				-- 2. ซื้อยา (Bandage) จนถึงจำนวนเป้าหมาย (สูงสุด 10 ชิ้น)
 				if isRunning and state.autoBuyBandage then
 					local curMed = lobbyShop.getBandageCount()
 					local tgtMed = math.clamp(math.floor(tonumber(state.buyBandageTarget) or 10), 1, BANDAGE_INFO.max)
@@ -6863,7 +6683,6 @@ do
 					end
 				end
 
-				-- 3. ซื้อกระสุนที่เลือกจนถึงจำนวนเป้าหมาย
 				if isRunning and state.autoBuyAmmo then
 					local info = AMMO_CATALOG[state.buyAmmoType] or AMMO_CATALOG["Rifle Ammo"]
 					local cur = lobbyShop.getAmmoCount(state.buyAmmoType)
@@ -6938,7 +6757,6 @@ local function startAutoRollPerkLoop()
 				if shamanRoot and shamanRoot:IsA("BasePart") then
 					local flatLook = Vector3.new(shamanRoot.CFrame.LookVector.X, 0, shamanRoot.CFrame.LookVector.Z)
 					if flatLook.Magnitude > 0.1 then
-						-- จุดยืนตรงบันไดหน้า Shaman (ห่างด้านหน้า NPC ~5 studs)
 						walkGoal = shamanRoot.Position + flatLook.Unit * 5.0
 					end
 				end
@@ -6989,7 +6807,6 @@ local function startAutoRollPerkLoop()
 				totalRolled += rolledNow
 				local remain = getSoulOrbs()
 
-				-- เช็คว่าสุ่มได้ Perk เป้าหมายหรือยัง ถ้าได้ให้หยุดทันที
 				local hitEntry = nil
 				if type(res.results) == "table" and perkTools.hasAnyTarget() then
 					for _, item in ipairs(res.results) do
@@ -7055,9 +6872,6 @@ local function startAutoRollPerkLoop()
 	end)
 end
 
--- ==========================================
--- หมวด Pran: ระบบตัดต้นไม้ (มีด), ขุดแร่ (Pickaxe), และ Auto Heal (Bandage)
--- ==========================================
 local gatherAndHeal = {}
 do
 	local function getClosestPointOnPart(part, refPos)
@@ -7099,7 +6913,6 @@ do
 			if cached ~= nil then
 				return cached and model or part
 			end
-			-- อย่าใช้ Model ใหญ่ระดับแมพ (เช่น MapBarrier หรือขนาดเกิน 120 studs)
 			local useModel = true
 			local okSize, ext = pcall(function()
 				return model:GetExtentsSize()
@@ -7151,7 +6964,6 @@ do
 	end
 
 	local function findKnifeTool()
-		-- ตัดต้นไม้ต้องใช้มีด/ดาบ (ไม่ใช้ Pickaxe)
 		for _, preferred in ipairs({ "Machete", "DuoSwords", "DuoSwordsOld" }) do
 			local t = findToolByName(preferred, true)
 			if t then
@@ -7276,7 +7088,6 @@ do
 					end
 				end
 				if isWoodCfg or isInStandingTreeFolder(inst) then
-					-- ตรวจสอบว่ายังมีลำต้นยืนต้นอยู่จริง ไม่ใช่ตอไม้ที่ถูกตัดไปแล้ว
 					local hasTallTrunk = (inst.Size.Y >= 5.0)
 					if not hasTallTrunk and pModel and pModel.Parent then
 						for _, sibling in ipairs(pModel:GetDescendants()) do
@@ -7317,7 +7128,6 @@ do
 		return true, surfacePos
 	end
 
-	-- หาชิ้นส่วนที่ยังตี/ขุดได้อยู่ภายในต้นไม้/ก้อนหินเดิม (เลือก Trunk ก่อนรากเล็ก ๆ)
 	local function findNextPartInSameModel(resourceKey, mode, myPos, skipParts)
 		if not resourceKey or not resourceKey.Parent then
 			return nil, nil
@@ -7336,8 +7146,6 @@ do
 				local ok, surf = isMatchingResourcePart(desc, mode, myPos)
 				if ok then
 					local dist = (surf - myPos).Magnitude
-					-- สำหรับต้นไม้ ให้ความสำคัญกับลำต้น (Trunk) ก่อนรากเล็ก ๆ
-					-- สำหรับหิน (Ore) ให้ขุดจากชิ้นส่วนด้านบนสุดลงมาล่างสุดก่อน
 					local bonus = 0
 					if mode == "Wood" then
 						local ln = string.lower(desc.Name)
@@ -7402,8 +7210,6 @@ do
 		return bestPart, bestKey, bestSurface
 	end
 
-	-- ฟังสัญญาณจากเซิร์ฟเวอร์โดยตรง (WoodChopSound / MiningStoneSound / BreakSound)
-	-- เพื่อรู้แน่นอนว่าฟันโดนจริง และต้นไม้ล้ม/หินแตกจริงแล้วค่อยย้าย!
 	local lastServerHitTime = { Wood = 0, Ore = 0 }
 	local lastServerBreak = {
 		Wood = { time = 0, pos = nil },
@@ -7467,7 +7273,7 @@ do
 					continue
 				end
 
-				local higherBusy = killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy or forestNpcSystem.isBusy
+				local higherBusy = killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.chest or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy or forestNpcSystem.isBusy
 				if higherBusy then
 					if not isOre then farmBusy.chop = false end
 					task.wait(0.08)
@@ -7489,7 +7295,6 @@ do
 					continue
 				end
 
-				-- เลือกเครื่องมือให้ตรงงาน: ขุดแร่ = Pickaxe, ตัดต้นไม้ = มีด (Machete)
 				local neededTool = isOre and findToolByName("Pickaxe", false) or findKnifeTool()
 				if not neededTool then
 					if setPranStatus then
@@ -7522,7 +7327,6 @@ do
 				end
 				if not isOre then farmBusy.chop = true end
 
-				-- สำหรับหิน: เริ่มจากชิ้นส่วนด้านบนสุดของก้อนหินนั้นก่อนเสมอ (ขุดจากบนลงล่าง)
 				if isOre then
 					local topPart, topSurf = findNextPartInSameModel(resourceKey, "Ore", myRoot.Position, {})
 					if topPart and topSurf then
@@ -7533,7 +7337,6 @@ do
 
 				suspendShiftLockForFarm()
 
-				-- บันทึกสถานะเริ่มต้นของต้นไม้/ก้อนหิน: ตีอยู่กับต้น/ก้อนนี้จนกว่าต้นจะล้มหรือหินจะขุดไม่ได้จริง ๆ แล้วค่อยย้าย
 				local startTime = os.clock()
 				local initPos = part.Position
 				local initUp = part.CFrame.UpVector
@@ -7558,7 +7361,7 @@ do
 					and myHum.Health > 0
 					and myRoot.Parent
 				do
-					if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy or forestNpcSystem.isBusy then
+					if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.chest or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy or forestNpcSystem.isBusy then
 						if not isOre then farmBusy.chop = false end
 						lastProgressTime = os.clock()
 						if lastValidHitTime then
@@ -7580,7 +7383,6 @@ do
 
 					local now = os.clock()
 
-					-- 1. เช็คสัญญาณ BreakSound จากเซิร์ฟเวอร์ (wood / stone) ใกล้เป้าหมาย -> ต้นไม้ล้มหรือหินแตกแล้ว ย้ายทันที!
 					local brk = isOre and lastServerBreak.Ore or lastServerBreak.Wood
 					if swingStartedAt and brk and brk.time >= swingStartedAt and brk.pos then
 						if (brk.pos - myRoot.Position).Magnitude <= 35 or (part.Parent and (brk.pos - part.Position).Magnitude <= 45) then
@@ -7589,14 +7391,12 @@ do
 						end
 					end
 
-					-- 2. เช็คว่าชิ้นส่วนปัจจุบันแตก/ล้ม/หายไปหรือยัง
 					local partGoneOrFell = (not isDestructibleIntact(part, resourceKey))
 						or ((part.Position - initPos).Magnitude > 4.0)
 						or (part.CFrame.UpVector:Dot(initUp) < 0.75)
 
 					if partGoneOrFell then
 						brokenSubParts[part] = true
-						-- เช็คว่าในต้นไม้/ก้อนหินเดิมยังมีชิ้นส่วนที่ยังขุด/ตัดได้อีกหรือไม่ (ไม่หนีทิ้งหิน/ต้นไม้ที่ยังไม่หมด!)
 						local nextPart, nextSurf = findNextPartInSameModel(resourceKey, mode, myRoot.Position, brokenSubParts)
 						if nextPart and nextSurf then
 							part = nextPart
@@ -7607,7 +7407,6 @@ do
 							local nextStandoff = getResourceStandoffPos(part, myRoot.Position)
 							myHum:MoveTo(nextStandoff)
 						else
-							-- ไม่มีชิ้นส่วนที่ขุด/ตัดได้เหลือในต้น/ก้อนนี้แล้ว -> ย้ายไปต้น/ก้อนต่อไป!
 							modelFinished = true
 							break
 						end
@@ -7681,7 +7480,6 @@ do
 
 						local timeWithoutRealHit = now - (lastModelRealHitTime or swingStartedAt)
 						if useCenterMine then
-							-- โหมดเดินเข้าไปตีตรงกลางข้างในหิน: เดินเข้าจุดกลางของก้อนหิน (หรือเข้าหาชิ้นส่วนโดยตรงถ้ายังตีไม่โดน)
 							if timeWithoutRealHit >= 1.2 then
 								myHum:MoveTo(part.Position)
 							elseif flatDistToCenter > 2.2 then
@@ -7690,14 +7488,12 @@ do
 								myHum:MoveTo(myRoot.Position)
 							end
 						elseif isOre and timeWithoutRealHit >= 1.1 then
-							-- ถ้าตีไม่โดนหิน ให้เดินชิด/เข้าไปหาหินให้มากที่สุด (ขยับเข้าหาพื้นผิว/จุดกลางหิน)
 							local hugTarget = (distToSurface > 1.2) and liveSurface or part.Position
 							myHum:MoveTo(hugTarget)
 							if topY > myRoot.Position.Y + 1.2 and topY <= myRoot.Position.Y + 4.5 then
 								triggerSafeJump(char, myHum)
 							end
 						elseif isOre and topY <= myRoot.Position.Y + 4.0 and topY >= myRoot.Position.Y - 0.5 and distToSurface > 2.2 then
-							-- พยายามขึ้นไปขุดจากด้านบนก้อนหินก่อน
 							myHum:MoveTo(oreTopPos)
 						elseif distToSurface > 3.6 or distToSurface < 1.2 then
 							myHum:MoveTo(standoffPos)
@@ -7717,14 +7513,11 @@ do
 							end)
 						end
 
-						-- ถ้าทั้งก้อนหินตีไม่โดนเลยนานเกิน 5.5 วิ ให้ย้ายไปขุดก้อนอื่นทันที
 						if isOre and timeWithoutRealHit > 5.5 then
 							modelFinished = true
 							break
 						end
 
-						-- ตีต่อไปเรื่อย ๆ ตราบใดที่ยังฟันโดน (WoodChopSound / MiningStoneSound / ของเพิ่ม)
-						-- ถ้าชิ้นนี้ตีไม่เข้าเกินเกณฑ์ ลองหาชิ้นอื่นในต้น/ก้อนเดียวกันก่อน ถ้าไม่มีค่อยย้ายไปต้น/ก้อนถัดไป!
 						local partTimeout = isOre and 2.6 or 4.0
 						if (now - (lastValidHitTime or swingStartedAt)) > partTimeout then
 							brokenSubParts[part] = true
@@ -7755,7 +7548,6 @@ do
 					task.wait(0.06)
 				end
 
-				-- เมื่อต้นไม้ล้มหรือหินขุดไม่ได้แล้ว: ข้ามทั้ง Model ต้น/ก้อนนี้แล้วย้ายไปต้น/ก้อนถัดไป
 				if modelFinished then
 					local untilTime = os.clock() + 120
 					skipUntilMap[resourceKey] = untilTime
@@ -7781,7 +7573,6 @@ do
 		runGatherLoop("Wood")
 		runGatherLoop("Ore")
 
-		-- ลูป Auto Heal (ใช้ BandageSelfHeal อัตโนมัติเมื่อเลือด <= 60% และรอให้ผล Bandage 10 วิจบก่อน ไม่สแปม)
 		task.spawn(function()
 			local healGuardUntil = 0
 			local lastChar = nil
@@ -7835,9 +7626,6 @@ do
 	end
 end
 
--- ==========================================
--- หมวด Pran: ระบบ Auto Eat (กินอาหารที่ปรุงสุกแล้วอัตโนมัติเมื่อหิว <= 60)
--- ==========================================
 local autoEatTools = {}
 do
 	function autoEatTools.isCookedFoodTool(tool)
@@ -7952,9 +7740,6 @@ do
 	end
 end
 
--- ==========================================
--- หมวด Pran: ระบบเอาชีวิตรอดและมินิเกมอัตโนมัติ (Fire Lighting, Possession, No Fall, Anti-KB)
--- ==========================================
 local survivalTools = {}
 do
 	local fireLightingActive = false
@@ -8089,7 +7874,6 @@ do
 	local function bindPhysicsProtections()
 		local antiKbBurstUntil = 0
 
-		-- ดักจับ RagdollImpulse จากเซิร์ฟเวอร์ (RagdollClient จะยัด AssemblyLinearVelocity ใส่ทุกชิ้นส่วนนาน 0.5 วิ)
 		pcall(function()
 			local systems = ReplicatedStorage:FindFirstChild("Systems")
 			local combat = systems and systems:FindFirstChild("Combat")
@@ -8131,7 +7915,6 @@ do
 
 			local inBurst = (os.clock() < antiKbBurstUntil) or (char:GetAttribute("Ragdolled") == true)
 			if inBurst then
-				-- ล้างแรงกระเด็นทุกชิ้นส่วนของตัวละคร (กัน RagdollClient ยัดความเร็วใส่ Torso/Head/แขนขา)
 				for _, part in ipairs(char:GetChildren()) do
 					if part:IsA("BasePart") and not part.Anchored then
 						local pVel = part.AssemblyLinearVelocity
@@ -8149,7 +7932,6 @@ do
 			end
 		end
 
-		-- รันบน Stepped (ก่อนคำนวณฟิสิกส์) และ Heartbeat (หลังคำนวณฟิสิกส์) สำหรับ Anti-Knockback
 		table.insert(connections, RunService.Stepped:Connect(function()
 			if not isRunning or not state.antiKnockback then return end
 			local char = localPlayer.Character
@@ -8164,7 +7946,6 @@ do
 			end
 		end))
 
-		-- รันซ้ำบน Heartbeat เพื่อหักล้าง RagdollClient ที่ยัดความเร็วหลัง Heartbeat
 		table.insert(connections, RunService.Heartbeat:Connect(function()
 			if not isRunning or not state.antiKnockback then return end
 			local char = localPlayer.Character
@@ -8180,7 +7961,6 @@ do
 		end))
 	end
 
-	-- ระบบทำอาหารอัตโนมัติ (Auto Cook / Roast): พลิกด้านเมื่อสุก + หยิบเนื้อสุกทันทีไม่ให้ไหม้ + วางเนื้อดิบต่อเมื่ออยู่หน้าเตา
 	local activeRoastSpot = nil
 	local roastConfig = nil
 	pcall(function()
@@ -8418,7 +8198,6 @@ do
 						continue
 					end
 
-					-- สั่งย่างตรงผ่าน RoastAction:FireServer("StartWith", { spot, species, count }) ไม่ต้องเปิดหน้าต่าง ROAST WHICH MEAT!
 					local now = os.clock()
 					if now - lastPutAt >= 1.1 and not isCharacterPossessed() and not killAuraEngaged then
 						local fireBox = workspace:FindFirstChild("UpTreeFireBox")
@@ -8466,10 +8245,7 @@ do
 	end
 end
 
--- ==========================================
--- หมวด World: สถานะโลก, พยากรณ์บอส 5 วัน และ Auto Extract (ExitVote)
--- ==========================================
-local stopAllFarmModesUI = nil -- ผูกจาก buildFarmTab
+local stopAllFarmModesUI = nil
 
 local worldSystem = {}
 do
@@ -8578,10 +8354,8 @@ do
 			else
 				local ratio = newHp / maxHp
 				local nearThirty = (ratio >= 0.24 and ratio <= 0.36)
-				-- สัญญาณ 1: เลือดตกถึง <= 1 แล้วเด้งกลับมา ~30% ทันทีภายใน 1.2 วิ
 				if hitZeroAt and (now - hitZeroAt) <= 1.2 and nearThirty then
 					markSecondLifeTriggered()
-				-- สัญญาณ 2: เลือดต่ำกว่า 22% แล้วเด้งขึ้นทีเดียว >= 12% มาที่ ~30% โดยไม่ได้กินอาหาร
 				elseif not autoEatEngaged and prevHp > 0 and prevHp < (maxHp * 0.22) and (newHp - prevHp) >= (maxHp * 0.12) and nearThirty then
 					markSecondLifeTriggered()
 				end
@@ -8589,7 +8363,6 @@ do
 			prevHp = newHp
 		end))
 
-		-- สัญญาณ 3: ได้รับ ForceField อมตะ 3 วิหลังเกิดไปแล้ว > 6 วิ ในขณะที่เลือดต่ำ
 		table.insert(connections, char.ChildAdded:Connect(function(child)
 			if not isRunning or currentZone ~= "Pran" then
 				return
@@ -8898,7 +8671,6 @@ do
 			end
 		end))
 
-		-- สัญญาณ 4: ข้อความแจ้งเตือน "Second Life" บน PlayerGui (ไม่นับ UI ของ PranHub เอง)
 		local pGui = localPlayer:FindFirstChildOfClass("PlayerGui")
 		if pGui then
 			table.insert(connections, pGui.DescendantAdded:Connect(function(desc)
@@ -8967,12 +8739,9 @@ do
 	end
 end
 
--- ==========================================
--- ระบบขึ้นห้างและนอนตอนกลางคืน (Treehouse & Auto Sleep)
--- ==========================================
 do
 	sleepSystem.isBusy = false
-	sleepSystem.manualMode = nil -- nil | "up" | "down"
+	sleepSystem.manualMode = nil
 	sleepSystem.statusText = "Idle"
 	sleepSystem.statusColor = nil
 	sleepSystem.onAutoSleepChanged = nil
@@ -9135,7 +8904,6 @@ do
 		if not prompt or not prompt.Parent or not prompt:IsA("ProximityPrompt") then
 			return false
 		end
-		-- ใช้ fireproximityprompt ก่อนเสมอ (ทำงานแน่นอนแม้กล้องไม่ได้หันตรงหน้าปุ่ม)
 		if type(fireproximityprompt) == "function" then
 			local ok = pcall(fireproximityprompt, prompt)
 			if ok then
@@ -9242,7 +9010,6 @@ do
 		local basePos = getObjPos(ladderBase)
 		local prompt = ladderBase and (ladderBase:FindFirstChild("LadderPrompt") or ladderBase:FindFirstChildOfClass("ProximityPrompt"))
 
-		-- รองรับ StreamingEnabled: ถ้าอยู่ไกลห้างจน LadderPromptBase ถูกซ่อน ให้เดินมุ่งหน้าไปฝั่งหน้าบันได (+Z) ก่อนจนโหลดเข้ามา
 		if not ladderBase or not basePos or not prompt then
 			local approachPos = Vector3.new(FALLBACK_LADDER_BASE_POS.X, FALLBACK_LADDER_BASE_POS.Y, FALLBACK_LADDER_BASE_POS.Z + 14)
 			local upTree = workspace:FindFirstChild("UpTree")
@@ -9285,7 +9052,6 @@ do
 
 			basePos = getObjPos(ladderBase) or basePos
 
-			-- อ้อมลำต้นห้างใหญ่ไปตั้งหลักด้านหน้าบันได (+Z) เสมอ (กันติดรากต้นไม้และกันปีนบันไดจากด้านหลัง)
 			if myRoot.Position.Z < (basePos.Z + 3.5) then
 				local sideX = (myRoot.Position.X < basePos.X) and (basePos.X - 36) or (basePos.X + 36)
 				if myRoot.Position.Z < (basePos.Z - 4) and math.abs(myRoot.Position.X - basePos.X) < 30 then
@@ -9298,7 +9064,6 @@ do
 				if isCancelled(cancelCheckFn) then return false end
 			end
 
-			-- จุดตั้งหลักหน้าบันได (+Z) แล้วค่อยเดินตรงเข้าหาบันไดจากด้านหน้าเท่านั้น
 			local frontStage = Vector3.new(basePos.X, basePos.Y, basePos.Z + 6.5)
 			_, myHum, myRoot = getAliveChar()
 			if myRoot and (myRoot.Position.Z < basePos.Z + 3.0 or math.abs(myRoot.Position.X - basePos.X) > 4.5) then
@@ -9311,7 +9076,6 @@ do
 				return false
 			end
 
-			-- หันหน้าเข้าหาบันได (-Z) ก่อนกดจับบันได
 			_, myHum, myRoot = getAliveChar()
 			if myRoot and myRoot.Parent then
 				myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(basePos.X, myRoot.Position.Y, basePos.Z - 5))
@@ -9320,7 +9084,6 @@ do
 			setSleepStatus("Grabbing ladder...", Color3.fromRGB(147, 197, 253))
 			triggerSleepPrompt(prompt, cancelCheckFn)
 
-			-- รอให้ LadderSnap ยึดและปลด Anchored ก่อนเริ่มปีนขึ้นตาม TrussPart (-Z)
 			local ancWait = os.clock()
 			while not isCancelled(cancelCheckFn) and (os.clock() - ancWait) < 1.5 do
 				_, myHum, myRoot = getAliveChar()
@@ -9335,7 +9098,6 @@ do
 			local lastY = myRoot and myRoot.Position.Y or 61
 			local lastYTime = climbStart
 			setGameSprinting(false)
-			-- ขับการปีนทุกเฟรมหลัง ControlModule (RenderPriority 305) เพื่อไม่ให้ ControlModule รีเซ็ต MoveDirection เป็น 0
 			setLadderClimbDrive(Vector3.new(0, 0, -1))
 
 			while not isCancelled(cancelCheckFn) and (os.clock() - climbStart) < 20 do
@@ -9345,7 +9107,6 @@ do
 				end
 				local curY = myRoot.Position.Y
 				if curY >= sleepSpotY - 2.0 then
-					-- ถึงขอบบนห้างแล้ว -> ปิดตัวขับบันไดแล้วเดินเข้าพื้นห้าง (-Z) ให้พ้นช่องบันได
 					setLadderClimbDrive(nil)
 					myHum:MoveTo(Vector3.new(3213.8, sleepSpotY + 1.0, 91.5))
 					task.wait(0.8)
@@ -9435,7 +9196,6 @@ do
 			setSleepStatus("Grabbing ladder top...", Color3.fromRGB(147, 197, 253))
 			triggerSleepPrompt(prompt, cancelCheckFn)
 
-			-- รอให้ LadderSnap ปลด Anchored ก่อน (ห้ามส่ง Move +Z ตอนยัง Anchored ไม่งั้นเกมจะยึดค้างไว้ 2 วิ)
 			local ancWait = os.clock()
 			while not isCancelled(cancelCheckFn) and (os.clock() - ancWait) < 2.2 do
 				_, myHum, myRoot = getAliveChar()
@@ -9450,7 +9210,6 @@ do
 			local lastY = myRoot and myRoot.Position.Y or 168
 			local lastYTime = climbStart
 			setGameSprinting(false)
-			-- ขับการปีนลงทุกเฟรมหลัง ControlModule (ล็อกหันหน้า -Z แล้วกดถอยหลัง +Z)
 			setLadderClimbDrive(Vector3.new(0, 0, 1))
 
 			while not isCancelled(cancelCheckFn) and (os.clock() - climbStart) < 20 do
@@ -9460,7 +9219,6 @@ do
 				end
 				local curY = myRoot.Position.Y
 				if curY <= 66.0 then
-					-- ถึงพื้นแล้ว -> ปิดตัวขับบันไดแล้วเดินถอยออกจากโคนบันได (+Z)
 					setLadderClimbDrive(nil)
 					myHum:MoveTo(Vector3.new(3213.8, 61.5, 108.5))
 					task.wait(0.6)
@@ -9649,7 +9407,6 @@ do
 	end
 
 	function sleepSystem.startLoop()
-		-- ฟัง Sleep Remote เพื่อนับจำนวนวันที่นอนจริง ("fade") และตรวจข้อความแจ้งว่านอนครบ 4 วันแล้ว ("say")
 		local sleepRem = getSleepRemote()
 		if sleepRem and sleepRem:IsA("RemoteEvent") then
 			table.insert(connections, sleepRem.OnClientEvent:Connect(function(action, msg)
@@ -9722,7 +9479,6 @@ do
 					continue
 				end
 
-				-- ถ้านอนครบ 4 วันต่อรอบแล้ว -> ปิด Auto Sleep อัตโนมัติ ไม่ขึ้นไปนอนซ้ำอีก
 				if state.autoSleepAtNight and isSleepLimitReached() then
 					nightFailStreak = 0
 					disableAutoSleepLimitReached()
@@ -9760,7 +9516,6 @@ do
 				end
 
 				if not snap.isDay then
-					-- กลางคืน: ขึ้นห้างแล้วนอนก่อนเสมอ (หยุดยิงสัตว์บนห้างและฟาร์มพื้นล่างทันที)
 					autoLoopBusy = true
 					setBusy(true)
 
@@ -9785,7 +9540,6 @@ do
 						if slept then
 							nightFailStreak = 0
 						else
-							-- ถ้าอยู่บนห้างแล้วพยายามนอนตอนกลางคืนไม่สำเร็จติดต่อกัน 3 ครั้ง (เช่น นอนครบ 4 วันตั้งแต่ก่อนรันสคริปต์) -> ถือว่าครบแล้วและปิด Auto Sleep
 							local _, _, chkRoot = getAliveChar()
 							local sNow = worldSystem.getSnapshot()
 							if chkRoot and isOnTreehouse(chkRoot) and not sNow.isDay and not isSleeping() then
@@ -9809,7 +9563,6 @@ do
 						end
 					end
 				else
-					-- กลางวัน (Day): ตื่นนอน -> ขึ้นไปรอบนห้าง (รอเวลากลางคืน หรือเปิดยิงสัตว์บนห้างต่อได้ทันที)
 					nightFailStreak = 0
 					if isSleeping() then
 						autoLoopBusy = true
@@ -9858,9 +9611,6 @@ do
 						continue
 					end
 
-					-- อยู่บนห้างแล้วในตอนกลางวัน:
-					-- ถ้าเปิด Snipe Animals on Treehouse ปล่อยให้ autoLoopBusy = false เพื่อให้ Snipe ยิงได้อิสระจนถึงค่ำ
-					-- ถ้าไม่ได้เปิด Snipe ให้คง setBusy(true) เพื่อกันฟาร์มพื้นล่างดึงลงจากห้าง แล้วรอจนถึงกลางคืน
 					autoLoopBusy = false
 					setBusy(true)
 					if not state.autoSnipeTreehouse then
@@ -9871,18 +9621,16 @@ do
 			end
 		end)
 
-		-- ลูปยิงสัตว์บนห้าง: เดินวน 360° รอบระเบียงห้าง แล้วยิงสัตว์ที่เห็นในระยะปืน (Body -> Head -> Skip)
 		task.spawn(function()
-			-- พิกัดรอบระเบียงห้าง (พ้นลำต้นกลาง X=3200..3227, Z=67.7..94.5 และพ้นช่องบันได X=3209..3219, Z=98.5..105.0)
 			local TREEHOUSE_PATROL_POINTS = {
-				Vector3.new(3190.0, 167.8, 59.5),  -- 1: NW มุมซ้ายบน
-				Vector3.new(3213.5, 167.8, 59.5),  -- 2: N กลางเหนือ
-				Vector3.new(3236.5, 167.8, 59.5),  -- 3: NE มุมขวาบน
-				Vector3.new(3236.5, 167.8, 81.0),  -- 4: E กลางขวา
-				Vector3.new(3236.5, 167.8, 107.2), -- 5: SE มุมขวาล่าง
-				Vector3.new(3213.5, 167.8, 107.2), -- 6: S กลางใต้ (ริมระเบียง พ้นช่องบันได)
-				Vector3.new(3190.0, 167.8, 107.2), -- 7: SW มุมซ้ายล่าง
-				Vector3.new(3190.0, 167.8, 81.0),  -- 8: W กลางซ้าย
+				Vector3.new(3190.0, 167.8, 59.5),
+				Vector3.new(3213.5, 167.8, 59.5),
+				Vector3.new(3236.5, 167.8, 59.5),
+				Vector3.new(3236.5, 167.8, 81.0),
+				Vector3.new(3236.5, 167.8, 107.2),
+				Vector3.new(3213.5, 167.8, 107.2),
+				Vector3.new(3190.0, 167.8, 107.2),
+				Vector3.new(3190.0, 167.8, 81.0),
 			}
 			local wpIndex = nil
 			local wpLastDist = math.huge
@@ -9965,7 +9713,6 @@ do
 					continue
 				end
 
-				-- ถ้าระบบนอน (Auto Sleep) เข้าสู่ช่วงกลางคืน หรือกำลังขึ้น/ลงห้าง ให้หลีกทางทันที
 				if state.autoSleepAtNight then
 					local snap = worldSystem.getSnapshot()
 					if not snap.isDay then
@@ -9991,7 +9738,6 @@ do
 				snipeBusy = true
 				setBusy(true)
 
-				-- 1. ถ้ายังอยู่พื้นล่าง ให้ปีนขึ้นห้างก่อน
 				if not isOnTreehouse(myRoot) then
 					clearTarget()
 					sleepSystem.walkUpToTreehouse(function()
@@ -10010,7 +9756,6 @@ do
 					continue
 				end
 
-				-- 2. บังคับใช้ปืนไรเฟิล (Rifle) เท่านั้นสำหรับ Snipe บนห้าง
 				local gunTool = findRifleTool()
 				if not gunTool or not gunCombat.hasAmmo(gunTool) then
 					clearTarget()
@@ -10042,7 +9787,6 @@ do
 				local maxShootRange = gunCombat.getShootRange(gunTool, cfg, false, false)
 				local canPierce = (shotCfg.Pierce == true)
 
-				-- ตรวจเป้าหมายเดิมว่ายังมีชีวิตและเช็กผลกระสุนนัดก่อนว่ายิงโดนจริงหรือไม่ (กันยิงทิ้งเปลืองกระสุน)
 				if curTarget then
 					if not curTarget.Parent or not curHum or not curHum.Parent or curHum.Health <= 0 or not curRoot or not curRoot.Parent then
 						clearTarget()
@@ -10078,7 +9822,6 @@ do
 					end
 				end
 
-				-- ถ้ายังไม่มีเป้าหมาย ให้หาสัตว์ที่มองเห็นชัดจากจุดปัจจุบันบนห้าง
 				if not curTarget then
 					local a, h, r, aimPart = findVisibleAnimalFromTreehouse(char, originPos, maxShootRange, canPierce)
 					if a and h and r then
@@ -10091,7 +9834,6 @@ do
 				end
 
 				if curTarget and curRoot and curRoot.Parent then
-					-- ยืนนิ่งบนห้างแล้วยิง (ไม่เดินตกจากห้างเด็ดขาด!)
 					local aimPos = curRoot.Position
 					if snipeCtx.preferAimPart == "head" then
 						local th = curTarget:FindFirstChild("Head")
@@ -10103,7 +9845,6 @@ do
 						myHum:Move(Vector3.zero, false)
 						myHum:MoveTo(myRoot.Position)
 						local species = getAnimalSpeciesName(curTarget)
-						-- รอเช็กว่านัดก่อนหน้ายิงโดนก่อน ค่อยยิงนัดถัดไป (ไม่ยิงรัวทิ้งเวลาโดนบังหรือยิงไม่เข้า)
 						if pendingShotAt ~= nil then
 							setSleepStatus(string.format("Sniping %s (%dm) • Hit Check", species, math.floor((curRoot.Position - originPos).Magnitude)), Color3.fromRGB(134, 239, 172))
 						else
@@ -10120,11 +9861,9 @@ do
 							end
 						end
 					else
-						-- มุมนี้โดนบังแล้ว -> เคลียร์เป้าหมายแล้วเดินวนไปจุดถัดไปบนห้าง
 						clearTarget()
 					end
 				else
-					-- เดินวนรอบระเบียงห้าง 360° เพื่อหามุมยิงสัตว์รอบๆ ป่า (เริ่มจากจุดใกล้ตัวที่สุด จะได้ไม่เดินผ่าต้นไม้กลางห้าง)
 					if not wpIndex then
 						wpIndex = pickNearestWaypoint(myRoot.Position)
 						wpLastDist = math.huge
@@ -10141,7 +9880,6 @@ do
 						wpLastDist = flatDist
 						wpProgressAt = now
 					elseif (now - wpProgressAt) >= 3.5 then
-						-- ติดขอบ/มุม -> ขยับไปจุดถัดไปทันที
 						wpIndex = (wpIndex % #TREEHOUSE_PATROL_POINTS) + 1
 						wp = TREEHOUSE_PATROL_POINTS[wpIndex]
 						wpLastDist = math.huge
@@ -10161,20 +9899,17 @@ do
 	end
 end
 
--- ==========================================
--- ระบบ NPC ในป่า: พ่อค้าพเนจร (WanderingMerchant) + พระเรียนวิชาอาคม (WanderingMonk)
--- ==========================================
 do
 	local StarterGui = game:GetService("StarterGui")
 	local PathfindingService = game:GetService("PathfindingService")
 
 	forestNpcSystem.isBusy = false
-	forestNpcSystem.manualMode = nil -- nil | "merchant" | "monk"
+	forestNpcSystem.manualMode = nil
 	forestNpcSystem.merchantStatus = "Idle"
 	forestNpcSystem.merchantStatusColor = nil
 	forestNpcSystem.monkStatus = "Idle"
 	forestNpcSystem.monkStatusColor = nil
-	forestNpcSystem.merchantItems = {} -- ข้อมูลสินค้าล่าสุดจาก Merchant.Open
+	forestNpcSystem.merchantItems = {}
 	forestNpcSystem.monkSkills = {
 		Z = { price = 0, owned = false },
 		X = { price = 0, owned = false },
@@ -10539,7 +10274,6 @@ do
 							syncPassObstacles()
 							return true
 						end
-						-- เปิดสปรินต์ปกติระหว่างวิ่งหา NPC
 						if localPlayer:GetAttribute("SprintExhausted") == true or dNpc <= stopDist + 4 then
 							setGameSprinting(false)
 						else
@@ -10576,7 +10310,6 @@ do
 					end
 				end
 			else
-				-- Fallback เมื่อ Pathfinding ยังสร้างเส้นทางไม่ได้ (เช่น NPC อยู่ไกลมาก): วิ่งตรงเข้าหา 1.5 วิแล้วคำนวณเส้นทางใหม่
 				local tStep = os.clock()
 				local startPos = myRoot.Position
 				while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent and (os.clock() - tStep) < 1.5 do
@@ -10967,7 +10700,6 @@ do
 				local merchant, mPos = forestNpcSystem.findWanderingMerchant()
 				local monk, kPos = forestNpcSystem.findWanderingMonk()
 
-				-- แจ้งเตือนเมื่อพ่อค้าพเนจรเกิดใหม่
 				if merchant and merchant ~= lastSeenMerchant then
 					lastSeenMerchant = merchant
 					if state.notifyMerchantSpawn then
@@ -10984,7 +10716,6 @@ do
 					lastSeenMerchant = nil
 				end
 
-				-- แจ้งเตือนเมื่อพระเกิดใหม่
 				if monk and monk ~= lastSeenMonk then
 					lastSeenMonk = monk
 					if state.notifyMonkSpawn then
@@ -11001,7 +10732,6 @@ do
 					lastSeenMonk = nil
 				end
 
-				-- ตอนเช้า (Day): ถ้าเปิดอัตโนมัติและเงื่อนไขครบ ให้เดินไปหาพระ/พ่อค้าเลย
 				local extractActive = (type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive())
 				local snap = worldSystem.getSnapshot()
 				local now = os.clock()
@@ -11027,9 +10757,6 @@ do
 	end
 end
 
--- ==========================================
--- ระบบ Anti-AFK + Auto Rejoin / Rejoin Forest (via Lobby)
--- ==========================================
 local antiAfkRejoin = {}
 do
 	local TeleportService = game:GetService("TeleportService")
@@ -11129,7 +10856,6 @@ do
 	end
 
 	function antiAfkRejoin.start()
-		-- 1. Anti-AFK ทำงานอัตโนมัติเบื้องหลังตลอดเวลาที่รันสคริปต์ (กันโดนเตะ 20 นาที)
 		pcall(function()
 			local idledConn = localPlayer.Idled:Connect(function()
 				if not isRunning then
@@ -11145,7 +10871,6 @@ do
 			table.insert(connections, idledConn)
 		end)
 
-		-- 2. Auto Rejoin เมื่อเกิด Error/Disconnect ผ่าน GuiService.ErrorMessageChanged
 		pcall(function()
 			local errConn = GuiService.ErrorMessageChanged:Connect(function()
 				if not isRunning or not state.autoRejoin or rejoinSuppressed then
@@ -11165,7 +10890,6 @@ do
 			table.insert(connections, errConn)
 		end)
 
-		-- 3. Auto Rejoin เมื่อมีหน้าต่าง Kick/ErrorPrompt บน CoreGui.RobloxPromptGui.promptOverlay
 		pcall(function()
 			local promptGui = CoreGui and CoreGui:FindFirstChild("RobloxPromptGui")
 			local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
@@ -11186,7 +10910,6 @@ do
 			end
 		end)
 
-		-- 4. ลอง Teleport ใหม่หาก Teleport ล้มเหลวขณะเปิด Auto Rejoin
 		pcall(function()
 			local failConn = TeleportService.TeleportInitFailed:Connect(function(player)
 				if player ~= localPlayer then
@@ -11206,9 +10929,6 @@ do
 	end
 end
 
--- ==========================================
--- ระบบกันคนเข้าห้องป่า (Solo Guard — ทำงานเบื้องหลังอัตโนมัติเฉพาะโซนป่า)
--- ==========================================
 do
 	soloGuard.enabled = true
 	soloGuard.paused = false
@@ -11258,7 +10978,6 @@ do
 
 	local function restoreAllObstacleCollisionsNow()
 		pcall(syncPassObstacles)
-		-- คืนค่าการชนทุกชิ้นทันทีแบบ synchronous เผื่อยังมีชิ้นส่วนที่ปิดค้างอยู่
 		for part in pairs(disabledObstacleParts) do
 			if part and part.Parent and part:IsA("BasePart") then
 				part.CanCollide = true
@@ -11279,7 +10998,6 @@ do
 		soloGuard.triggered = true
 		soloGuard.paused = true
 
-		-- 1) พักบอตให้ตัวละครหยุดยืนนิ่ง + คืนค่าการชนต้นไม้/หินทันที โดยไม่ปิดสวิตช์ Auto Farm / Kill Aura
 		killAuraEngaged = false
 		bossFarmEngaged = false
 		pcall(stopAutoFarmMovement)
@@ -11302,7 +11020,6 @@ do
 			end
 		end
 
-		-- 2) ปิด Auto Join Forest และ Auto Rejoin + อัปเดต UI + บันทึก Config + ล็อกไม่ให้ Auto Rejoin ดึงกลับหลังเตะตัวเอง
 		state.autoJoinForest = false
 		state.autoRejoin = false
 		antiAfkRejoin.suppressAutoRejoin()
@@ -11316,7 +11033,6 @@ do
 
 		setSoloStatus(string.format("Triggered (%s) — Voting Exit...", tostring(reason or "PlayerDetected")))
 
-		-- 3) โหวตออกประตูกลับล็อบบี้ก่อน ถ้าออกไม่ได้ (เช่น ต้องใช้โหวต > 1 คน หรือเกิน ~1.8 วิแล้วยังไม่เริ่มออก) -> Kick ตัวเองทันที
 		task.spawn(function()
 			local startedLeaving = false
 			if currentZone == "Pran" then
@@ -11330,7 +11046,6 @@ do
 								startedLeaving = true
 								break
 							end
-							-- ถ้าต้องใช้คนโหวตมากกว่า 1 คน หรือประตูปิดอยู่ และเรากดโหวตไปแล้วแต่ยังไม่ครบ -> ไม่ต้องรอจนหมดเวลา
 							if cur.voted == true and (tonumber(cur.need) or 1) > 1 and (tonumber(cur.votes) or 0) < (tonumber(cur.need) or 1) then
 								task.wait(0.35)
 								local cur2 = worldSystem.getExitVoteState()
@@ -11344,7 +11059,6 @@ do
 					end
 				end
 			else
-				-- กรณีกดปุ่ม Test ใน Lobby: หน่วงให้เห็นสถานะปิด Auto Join/Rejoin + เซฟ Config แล้ว Kick ทดสอบ
 				task.wait(1.0)
 			end
 
@@ -11376,8 +11090,6 @@ do
 			return
 		end
 
-		-- เข้าป่าคนเดียว (1/1 Solo) -> เปิด Solo Guard อัตโนมัติเสมอ
-		-- เข้าป่าหลายคน (> 1 คน) -> ใช้ค่าที่ผู้ใช้เซฟไว้ใน config (ไม่บังคับเปิด)
 		local initPlayers = Players:GetPlayers()
 		if #initPlayers <= 1 then
 			soloGuard.enabled = true
@@ -11407,10 +11119,8 @@ do
 			end
 		end
 
-		-- เช็กทันทีเมื่อเริ่มรันในโซนป่า
 		checkOtherPlayers("InitialCheck")
 
-		-- ดักจับทันทีเมื่อมีผู้เล่นอื่นเข้าห้องป่า
 		table.insert(connections, Players.PlayerAdded:Connect(function(plr)
 			if not isRunning or not soloGuard.enabled or currentZone ~= "Pran" or soloGuard.triggered then
 				return
@@ -11420,7 +11130,6 @@ do
 			end
 		end))
 
-		-- ลูปเช็กสำรองทุก 0.5 วินาที (เฉพาะโซนป่า)
 		task.spawn(function()
 			while isRunning and currentZone == "Pran" and not soloGuard.triggered do
 				checkOtherPlayers("PollCheck")
@@ -11430,9 +11139,6 @@ do
 	end
 end
 
--- ==========================================
--- ฟังก์ชันปิดการทำงานและล้างทรัพยากรทั้งหมด
--- ==========================================
 local function cleanup()
 	if not isRunning then
 		return
@@ -11663,9 +11369,6 @@ table.insert(connections, workspace.ChildAdded:Connect(function(child)
 	end
 end))
 
--- ==========================================
--- สร้าง UI โฉมใหม่ (Leon Hub v1.5 - Dark Obsidian Dashboard, 2-Column Responsive, TH/EN, 6 Themes)
--- ==========================================
 local function buildLeonHubUI()
 	local TweenService = game:GetService("TweenService")
 	local PathfindingService = game:GetService("PathfindingService")
@@ -11674,7 +11377,6 @@ local function buildLeonHubUI()
 	local BASE_W = 680
 	local BASE_H = 420
 
-	-- 6 ชุดธีมสี (เปลี่ยน Accent ได้ทันทีแบบเรียลไทม์)
 	local THEME_PRESETS = {
 		Midnight = {
 			name = "Midnight",
@@ -11751,8 +11453,7 @@ local function buildLeonHubUI()
 		TextMuted = Color3.fromRGB(100, 116, 139),
 	}
 
-	-- Registry สำหรับอัปเดตสีธีมแบบเรียลไทม์
-	local accentRegistry = {} -- { obj, prop, role }
+	local accentRegistry = {}
 	local themeRefreshCallbacks = {}
 
 	local function registerAccent(obj, prop, role)
@@ -11795,7 +11496,6 @@ local function buildLeonHubUI()
 		end
 	end
 
-	-- พจนานุกรม 2 ภาษา (TH / EN) พร้อม live update
 	local I18N = {
 		TH = {
 			tab_Home = "หน้าแรก",
@@ -12047,7 +11747,7 @@ local function buildLeonHubUI()
 		},
 	}
 
-	local textRegistry = {} -- { obj, key }
+	local textRegistry = {}
 	local langRefreshCallbacks = {}
 
 	local function tr(key)
@@ -12107,7 +11807,7 @@ local function buildLeonHubUI()
 		lbl_notify_monk = "เด้งแจ้งเตือนทันทีเมื่อพระเกิดในป่า",
 	}
 
-	local fontSizeRegistry = {} -- { { obj = GuiObject, base = number } }
+	local fontSizeRegistry = {}
 
 	local function hasThaiChars(s)
 		if type(s) ~= "string" or s == "" then
@@ -12176,7 +11876,6 @@ local function buildLeonHubUI()
 		end
 	end
 
-	-- Helpers UI พื้นฐาน
 	local function addCorner(parent, radius)
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0, radius)
@@ -12222,7 +11921,6 @@ local function buildLeonHubUI()
 		end
 	end
 
-	-- ScreenGui หลัก (ย้ายไป gethui/CoreGui และสุ่มชื่อ)
 	screenGui = Instance.new("ScreenGui")
 	screenGui.Name = genNodeName("SG_")
 	screenGui.ResetOnSpawn = false
@@ -12231,9 +11929,6 @@ local function buildLeonHubUI()
 	screenGui.DisplayOrder = 105
 	attachToParentSafely(screenGui, false)
 
-	-- ==========================================
-	-- ปุ่มลอย "LH" (รีเซ็ตตำแหน่งเริ่มต้นทุกครั้งที่รันใหม่ + รองรับลาก/แตะบนมือถือ)
-	-- ==========================================
 	local DEFAULT_PILL_POS = UDim2.new(0, 14, 0.5, -24)
 	state.pillPos = nil
 	local togglePill = Instance.new("TextButton")
@@ -12265,9 +11960,6 @@ local function buildLeonHubUI()
 	addCorner(pillDot, 5)
 	addStroke(pillDot, THEME.WindowBg, 1.5, 0)
 
-	-- ==========================================
-	-- หน้าต่างหลัก (680x420 + UIScale อัตโนมัติ)
-	-- ==========================================
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = genNodeName("FRM_")
 	mainFrame.Size = UDim2.fromOffset(BASE_W, BASE_H)
@@ -12303,9 +11995,6 @@ local function buildLeonHubUI()
 		end
 	end))
 
-	-- ==========================================
-	-- Top Header Bar (42px)
-	-- ==========================================
 	local headerBar = Instance.new("Frame")
 	headerBar.Name = "HeaderBar"
 	headerBar.Size = UDim2.new(1, 0, 0, 42)
@@ -12401,7 +12090,6 @@ local function buildLeonHubUI()
 	zoneBadge.Parent = headerLeft
 	addCorner(zoneBadge, 6)
 
-	-- Header Right: Theme indicator dot + Minimize + Close
 	local headerRight = Instance.new("Frame")
 	headerRight.Size = UDim2.fromOffset(100, 42)
 	headerRight.Position = UDim2.new(1, -110, 0, 0)
@@ -12458,9 +12146,6 @@ local function buildLeonHubUI()
 	closeBtn.Parent = headerRight
 	addCorner(closeBtn, 6)
 
-	-- ==========================================
-	-- Horizontal Top Navigation Bar (34px) - 7 Tabs
-	-- ==========================================
 	local navBar = Instance.new("Frame")
 	navBar.Name = "TopNavBar"
 	navBar.Size = UDim2.new(1, 0, 0, 34)
@@ -12492,9 +12177,6 @@ local function buildLeonHubUI()
 	navLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	navLayout.Parent = navHolder
 
-	-- ==========================================
-	-- Content Area (Between NavBar 76px and Footer 26px)
-	-- ==========================================
 	local contentArea = Instance.new("Frame")
 	contentArea.Name = "ContentArea"
 	contentArea.Size = UDim2.new(1, 0, 1, -102)
@@ -12504,9 +12186,6 @@ local function buildLeonHubUI()
 	contentArea.ZIndex = 6
 	contentArea.Parent = mainFrame
 
-	-- ==========================================
-	-- Footer Bar (26px)
-	-- ==========================================
 	local footerBar = Instance.new("Frame")
 	footerBar.Name = "FooterBar"
 	footerBar.Size = UDim2.new(1, 0, 0, 26)
@@ -12572,7 +12251,6 @@ local function buildLeonHubUI()
 	addCorner(keybindChip, 4)
 	addStroke(keybindChip, THEME.BorderSoft, 1, 0)
 
-	-- ผูก setPranStatus ให้แสดงใน Footer
 	local lastStatusMsg = "Idle"
 	setPranStatus = function(msg, color)
 		lastStatusMsg = tostring(msg or "Idle")
@@ -12584,7 +12262,6 @@ local function buildLeonHubUI()
 		footerDot.BackgroundColor3 = color or THEME.Emerald
 	end
 
-	-- ฟังก์ชันอัปเดตจุดสถานะการทำงานบนปุ่มลอย LH
 	local function refreshActivityIndicators()
 		local active = anyAutoFarmActive()
 			or state.killAura
@@ -12596,7 +12273,6 @@ local function buildLeonHubUI()
 		pillDot.BackgroundColor3 = active and THEME.Emerald or THEME.TextMuted
 	end
 
-	-- เปิด/ซ่อนหน้าต่าง + ลาก Header & ปุ่ม LH
 	local isWindowOpen = true
 	local function setWindowOpen(open)
 		isWindowOpen = open == true
@@ -12610,7 +12286,6 @@ local function buildLeonHubUI()
 		cleanup()
 	end))
 
-	-- ลากหน้าต่างจาก HeaderBar
 	do
 		local dragging = false
 		local dragStart = nil
@@ -12636,7 +12311,6 @@ local function buildLeonHubUI()
 		end))
 	end
 
-	-- ลากปุ่มลอย LH + กดสลับเปิด/ซ่อน (รองรับนิ้วสัมผัสหลายจุดบนมือถือ + กันหลุดขอบจอ)
 	do
 		local activeInput = nil
 		local moved = false
@@ -12698,11 +12372,6 @@ local function buildLeonHubUI()
 		end))
 	end
 
-	-- ==========================================
-	-- ระบบแท็บแยกตามโซน:
-	-- Lobby -> หน้าแรก (Home), ล็อบบี้ (Lobby), ตั้งค่า (Settings)
-	-- ป่า (Pran) -> ฟาร์ม (Farm), ต่อสู้ (Combat), ESP, โลก (World), ตั้งค่า (Settings)
-	-- ==========================================
 	local TAB_DEFS = (currentZone == "Lobby") and {
 		{ id = "Home", i18nKey = "tab_Home" },
 		{ id = "Lobby", i18nKey = "tab_Lobby" },
@@ -12857,9 +12526,6 @@ local function buildLeonHubUI()
 		end))
 	end
 
-	-- ==========================================
-	-- UI Component Builders (Card, SwitchRow, ActionRow)
-	-- ==========================================
 	local resetUICallbacks = {}
 
 	local function createSectionCard(parent, titleKeyOrText, badgeText, order, isI18n)
@@ -13098,7 +12764,6 @@ local function buildLeonHubUI()
 		return row, pill
 	end
 
-	-- สร้างหน้าทั้ง 7 แท็บ
 	local _, homeLeft, homeRight, homeTop = createTwoColumnPage("Home", true)
 	local _, farmLeft, farmRight = createTwoColumnPage("Farm", false)
 	local _, combatLeft, combatRight = createTwoColumnPage("Combat", false)
@@ -13108,7 +12773,6 @@ local function buildLeonHubUI()
 	local _, worldLeft, worldRight = createTwoColumnPage("World", false)
 	local _, settingsLeft, settingsRight = createTwoColumnPage("Settings", false)
 
-	-- ตัวควบคุมโหมด Auto Farm ทั้ง 6 โหมดร่วมกัน
 	local farmSwitches = {}
 	local function setActiveFarmMode(modeName, enabled, skipSave)
 		if modeName == "Animals" then
@@ -13135,8 +12799,11 @@ local function buildLeonHubUI()
 				state.autoChopWood = false
 				state.autoMineOre = false
 				farmBusy.chop = false
-			elseif not state.autoDigChests then
-				farmBusy.dig = false
+			else
+				farmBusy.chest = false
+				if not state.autoDigChests then
+					farmBusy.dig = false
+				end
 			end
 		elseif modeName == "Bandits" then
 			state.autoFarmBandits = enabled
@@ -13208,9 +12875,6 @@ local function buildLeonHubUI()
 		refreshActivityIndicators()
 	end
 
-	-- ==========================================
-	-- TAB 1: HOME (Greeting + 4 Stat Cards + Map & Session)
-	-- ==========================================
 	local function buildHomeTab()
 		local sessionStartClock = os.clock()
 
@@ -13234,7 +12898,6 @@ local function buildLeonHubUI()
 		updateGreeting()
 		table.insert(langRefreshCallbacks, updateGreeting)
 
-		-- 4 Stat Cards Row
 		local statsRow = Instance.new("Frame")
 		statsRow.Name = "StatsRow"
 		statsRow.LayoutOrder = 2
@@ -13292,7 +12955,6 @@ local function buildLeonHubUI()
 		local fpsVal = makeStatCard(3, "stat_fps", "60")
 		local pingVal = makeStatCard(4, "stat_ping", "-- ms")
 
-		-- Left Card: Map
 		local mapCard = createSectionCard(homeLeft, "card_map", "The Pran", 1, true)
 		local mapZoneLbl = Instance.new("TextLabel")
 		mapZoneLbl.LayoutOrder = 1
@@ -13337,7 +12999,6 @@ local function buildLeonHubUI()
 			antiAfkRejoin.rejoinToLobby("Manual", setPranStatus)
 		end))
 
-		-- Right Card: Current Session
 		local sessCard = createSectionCard(homeRight, "card_session", "Live", 1, true)
 		local sessCurrencyLbl = Instance.new("TextLabel")
 		sessCurrencyLbl.LayoutOrder = 1
@@ -13377,7 +13038,6 @@ local function buildLeonHubUI()
 		sessFarmLbl.Parent = sessCard
 		registerAccent(sessFarmLbl, "TextColor3", "accentBright")
 
-		-- Live FPS counter
 		local fpsCount = 0
 		local fpsAccum = 0
 		local currentFps = 60
@@ -13391,7 +13051,6 @@ local function buildLeonHubUI()
 			end
 		end))
 
-		-- Live Home stats updater
 		task.spawn(function()
 			while isRunning do
 				local okHome, errHome = xpcall(function()
@@ -13455,17 +13114,12 @@ local function buildLeonHubUI()
 	end
 	buildHomeTab()
 
-	-- ==========================================
-	-- TAB 2: FARM (Left: Gathering + Cooking | Right: Treehouse & Sleep + Survival)
-	-- ==========================================
 	local function buildFarmTab()
-		-- Left 1: Gathering Auto Farm
 		local gatherCard = createSectionCard(farmLeft, "card_gathering", "Pass Auto-ON", 1, true)
 		farmSwitches.Dig = createSwitchRow(gatherCard, "lbl_dig", "Digs holes only (3 stages, skips opening chests)", state.autoDigChests, 1, function(v)
 			setActiveFarmMode("Dig", v)
 		end, true)
 
-		-- แถบเลือกช่วงเวลา Auto Dig (ทั้งวัน | เฉพาะกลางวัน)
 		do
 			local digTimeBar = Instance.new("Frame")
 			digTimeBar.Name = "DigTimeModeBar"
@@ -13532,7 +13186,6 @@ local function buildLeonHubUI()
 			setActiveFarmMode("Chest", v)
 		end, true)
 
-		-- แถบเลือกช่วงเวลา Auto Open Chests (ทั้งวัน | เฉพาะกลางคืน) + แถบเลือก Tier กล่อง (T1 | T2 | T3)
 		do
 			local chestTimeBar = Instance.new("Frame")
 			chestTimeBar.Name = "ChestTimeModeBar"
@@ -13726,7 +13379,6 @@ local function buildLeonHubUI()
 			table.insert(themeRefreshCallbacks, refreshMineModeBtns)
 		end
 
-		-- Left 2: Cooking & Food
 		local cookCard = createSectionCard(farmLeft, "card_cooking", "Campfire", 2, true)
 		local autoCookSwitch = createSwitchRow(cookCard, "lbl_cook", "Loop • All Meat", state.autoCook, 1, function(v)
 			state.autoCook = v
@@ -14024,7 +13676,6 @@ local function buildLeonHubUI()
 			end)
 		end
 
-		-- Right 1: Treehouse & Sleep
 		local treeCard = createSectionCard(farmRight, "card_treehouse", "FOREST", 1, true)
 		local treeBtnRow = Instance.new("Frame")
 		treeBtnRow.LayoutOrder = 1
@@ -14140,7 +13791,6 @@ local function buildLeonHubUI()
 			end
 		end)
 
-		-- Right 2: Survival & Player
 		local survCard = createSectionCard(farmRight, "card_survival", "Auto-Save", 2, true)
 		local initBandages = tonumber(localPlayer:GetAttribute("Bandage_Count")) or 0
 		local function formatHealSub(cnt)
@@ -14193,9 +13843,6 @@ local function buildLeonHubUI()
 	end
 	buildFarmTab()
 
-	-- ==========================================
-	-- TAB 3: COMBAT (Left: Weapons + Kill Aura | Right: Combat Auto Farm)
-	-- ==========================================
 	local function buildCombatTab()
 		local weaponCard = createSectionCard(combatLeft, "card_weapons", "Auto-Save", 1, true)
 
@@ -14379,7 +14026,6 @@ local function buildLeonHubUI()
 		ensureSelectedMeleeWeapon()
 		ensureSelectedGunWeapon()
 
-		-- Left 2: Kill Aura & Auto Skill
 		local auraCard = createSectionCard(combatLeft, "card_killaura", "Priority #1", 2, true)
 		local auraSwitch = createSwitchRow(auraCard, "lbl_killaura", "Ghosts, Bosses & Bandits • Auto Ground/Fly", state.killAura, 1, function(v)
 			state.killAura = v
@@ -14468,7 +14114,6 @@ local function buildLeonHubUI()
 			refreshAuraRangeBtns()
 		end)
 
-		-- Right 1: Animal Auto Farm (แยกช่องจาก Monsters & Bosses)
 		local combatFarmCard = createSectionCard(combatRight, "card_animalfarm", "Pass Auto-ON", 1, true)
 
 		do
@@ -14773,7 +14418,6 @@ local function buildLeonHubUI()
 			table.insert(themeRefreshCallbacks, refreshAnimalSkillBtns)
 		end
 
-		-- Right 2: Monsters Auto Farm (แยกช่องจาก Auto Boss ชัดเจน)
 		local monsterFarmCard = createSectionCard(combatRight, "card_monsterfarm", "Pass Auto-ON", 2, true)
 
 		farmSwitches.Monsters = createSwitchRow(monsterFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 2, function(v)
@@ -14784,7 +14428,6 @@ local function buildLeonHubUI()
 			setActiveFarmMode("Bandits", v)
 		end, true)
 
-		-- Auto Monsters at Night (Dusk -> ON Monsters+Boss, Dawn -> Resume previous)
 		do
 			local DEFAULT_NIGHT_SUB = "Dusk -> Monsters & Boss • Dawn -> Resume"
 			local nightOverrideActive = false
@@ -14919,7 +14562,6 @@ local function buildLeonHubUI()
 			end)
 		end
 
-		-- Right 3: Auto Boss (แยกช่องอิสระ ทำงานตามลำดับบอสและเฟสอัตโนมัติ)
 		local bossFarmCard = createSectionCard(combatRight, "card_bossfarm", "Auto Strategy", 3, true)
 		farmSwitches.Bosses = createSwitchRow(bossFarmCard, "lbl_farm_bosses", "Preta (Rifle) • Kahuk (Real) • Saming (P1/P2/P3 + Fake)", state.autoFarmBosses, 1, function(v)
 			setActiveFarmMode("Bosses", v)
@@ -15058,11 +14700,7 @@ local function buildLeonHubUI()
 	end
 	buildCombatTab()
 
-	-- ==========================================
-	-- TAB 4: ESP (Left: ESP Overlays | Right: Graphics & Vision)
-	-- ==========================================
 	local function buildEspTab()
-		-- Left: สิ่งมีชีวิต & ผู้เล่น (Entities ESP)
 		local espCard = createSectionCard(espLeft, "card_esp", "Entities", 1, true)
 		local monsterSwitch = createSwitchRow(espCard, "lbl_monster_esp", "Normal = Red • Boss = Gold highlight", state.enabled, 1, function(v)
 			state.enabled = v
@@ -15090,7 +14728,6 @@ local function buildLeonHubUI()
 			configManager.save()
 		end, true)
 
-		-- Right: วัตถุ & จุดสำคัญ (World ESP)
 		local worldEspCard = createSectionCard(espRight, "card_world_esp", "World", 1, true)
 		local digEspSwitch = createSwitchRow(worldEspCard, "lbl_dig_esp", "Markers for un-dug DigSites + distance", state.digESP, 1, function(v)
 			state.digESP = v
@@ -15129,11 +14766,7 @@ local function buildLeonHubUI()
 	end
 	buildEspTab()
 
-	-- ==========================================
-	-- TAB NPC: FOREST NPCs (Left: Wandering Merchant | Right: Wandering Monk)
-	-- ==========================================
 	local function buildNpcTab()
-		-- Left: พ่อค้าพเนจร (Wandering Merchant)
 		local merchantCard = createSectionCard(npcLeft, "card_merchant", "FOREST", 1, true)
 
 		local merchantInfoLbl = Instance.new("TextLabel")
@@ -15175,7 +14808,6 @@ local function buildLeonHubUI()
 		addCorner(walkMerchantBtn, 7)
 		registerAccent(walkMerchantBtn, "BackgroundColor3", "accentDark")
 
-		-- ตั้งจำนวนเป้าหมายสินค้าแต่ละรายการ (0 = ไม่ซื้อ)
 		local targetBox = Instance.new("Frame")
 		targetBox.LayoutOrder = 5
 		targetBox.Size = UDim2.new(1, 0, 0, 0)
@@ -15305,7 +14937,6 @@ local function buildLeonHubUI()
 		end
 		refreshMerchantTargetRows()
 
-		-- ซื้อด่วนจากรายการสดของพ่อค้า (อัปเดตเมื่อเปิดร้านพ่อค้า)
 		local quickBuyQty = 1
 		local quickQtyBar = Instance.new("Frame")
 		quickQtyBar.LayoutOrder = 6
@@ -15435,7 +15066,6 @@ local function buildLeonHubUI()
 		rebuildMerchantLiveItems()
 		forestNpcSystem.onMerchantItemsUpdated = rebuildMerchantLiveItems
 
-		-- Right: พระ & เรียนวิชาอาคม (Wandering Monk)
 		local monkCard = createSectionCard(npcRight, "card_monk", "FOREST", 1, true)
 
 		local monkInfoLbl = Instance.new("TextLabel")
@@ -15516,7 +15146,6 @@ local function buildLeonHubUI()
 		learnXBtn.Parent = monkCard
 		addCorner(learnXBtn, 7)
 
-		-- กล่องแสดงเงื่อนไขการเรียนวิชาจากพระแบบละเอียด + เช็กสถานะสด
 		local monkCondBox = Instance.new("Frame")
 		monkCondBox.LayoutOrder = 8
 		monkCondBox.Size = UDim2.new(1, 0, 0, 0)
@@ -15675,11 +15304,7 @@ local function buildLeonHubUI()
 	end
 	buildNpcTab()
 
-	-- ==========================================
-	-- TAB 5: LOBBY (Left: Auto Join + Shop | Right: Perk Gacha + Redeem Codes)
-	-- ==========================================
 	local function buildLobbyTab()
-		-- Left 1: Auto Join Forest
 		local joinCard = createSectionCard(lobbyLeft, "card_autojoin", "LOBBY", 1, true)
 		local DIFFICULTIES = { "EASY", "NORMAL", "HARD", "NIGHTMARE" }
 		local DIFF_COLORS = {
@@ -15880,7 +15505,6 @@ local function buildLeonHubUI()
 			if isInPartyRoom() then
 				return true
 			end
-			-- ก้าวเข้ากลาง Pad_1 ช่วงสุดท้าย
 			local fallbackStart = os.clock()
 			while isRunning and state.autoJoinForest and myHum.Parent and myRoot.Parent do
 				if isInPartyRoom() then break end
@@ -15958,7 +15582,6 @@ local function buildLeonHubUI()
 						continue
 					end
 
-					-- รอห้องปาร์ตี้โหลดสถานะ Host/Mode จากเซิร์ฟเวอร์ให้เรียบร้อยก่อนยิง SetMode & Play
 					local waitStateStart = os.clock()
 					while isRunning and state.autoJoinForest and isInPartyRoom() and not partyRoomState.stateReceived and (os.clock() - waitStateStart) < 1.5 do
 						task.wait(0.08)
@@ -16123,7 +15746,6 @@ local function buildLeonHubUI()
 			end
 		end)
 
-		-- Left 2: Shop Automation
 		do
 			local shopCard = createSectionCard(lobbyLeft, "card_shop", "Lobby Only", 2, true)
 			local sellMeatSwitch = createSwitchRow(shopCard, "lbl_sellmeat", "Walks to Shop NPC & sells all meat", state.autoSellMeat, 1, function(v)
@@ -16355,7 +15977,6 @@ local function buildLeonHubUI()
 			table.insert(themeRefreshCallbacks, refreshShopUI)
 		end
 
-		-- Right 1: Perk Gacha
 		local perkCard = createSectionCard(lobbyRight, "card_perk", "Gacha", 1, true)
 		local perkSwitch = createSwitchRow(perkCard, "lbl_rollperk", string.format("Soul: %d • %d/roll", getSoulOrbs(), getSingleRollCost()), state.autoRollPerk, 1, function(v)
 			state.autoRollPerk = v
@@ -16564,7 +16185,6 @@ local function buildLeonHubUI()
 			end)
 		end
 
-		-- Right 2: Redeem Codes
 		local codeCard = createSectionCard(lobbyRight, "card_codes", "Rewards", 2, true)
 		local redeemAllBtn = Instance.new("TextButton")
 		redeemAllBtn.LayoutOrder = 1
@@ -16723,9 +16343,6 @@ local function buildLeonHubUI()
 	end
 	buildLobbyTab()
 
-	-- ==========================================
-	-- TAB 6: WORLD (Left: World Status & Forecast | Right: Auto Extract)
-	-- ==========================================
 	local function buildWorldTab()
 		local statusCard = createSectionCard(worldLeft, "card_worldstatus", "Live", 1, true)
 		local dayHeader = Instance.new("TextLabel")
@@ -16803,7 +16420,6 @@ local function buildLeonHubUI()
 			forecastLabels[i] = fl
 		end
 
-		-- Right: Auto Extract (Normal)
 		local extractCard = createSectionCard(worldRight, "card_extract", "100% Loot", 1, true)
 		local exitDaySwitch = createSwitchRow(extractCard, "lbl_exit_day", "Auto-votes Extract at target day", state.autoExitByDay, 1, function(v)
 			state.autoExitByDay = v
@@ -17058,13 +16674,8 @@ local function buildLeonHubUI()
 	end
 	buildWorldTab()
 
-	-- ==========================================
-	-- TAB 7: SETTINGS (Left: 6 Themes | Right: Language + Auto Rejoin/Anti-AFK + Config)
-	-- ==========================================
 	local function buildSettingsTab()
-		-- Left 1: 6 Theme Cards
 		local themeCard = createSectionCard(settingsLeft, "card_theme", "6 Themes", 1, true)
-		-- Left 2: Graphics & Vision (ย้ายมาจากแท็บ ESP)
 		local gfxCard = createSectionCard(settingsLeft, "card_graphics", "Lighting", 2, true)
 		local fbSwitch = createSwitchRow(gfxCard, "lbl_fullbright", "Clear vision day & night (no flicker)", state.fullbright, 1, function(v)
 			state.fullbright = v
@@ -17174,7 +16785,6 @@ local function buildLeonHubUI()
 		table.insert(themeRefreshCallbacks, refreshThemeCards)
 		table.insert(langRefreshCallbacks, refreshThemeCards)
 
-		-- Right 1: Language Switcher (TH / EN)
 		local langCard = createSectionCard(settingsRight, "card_language", "TH / EN", 1, true)
 		local langBar = Instance.new("Frame")
 		langBar.LayoutOrder = 1
@@ -17238,7 +16848,6 @@ local function buildLeonHubUI()
 		table.insert(langRefreshCallbacks, refreshLangBtns)
 		table.insert(themeRefreshCallbacks, refreshLangBtns)
 
-		-- Right 2: System & Background (Auto Rejoin + Anti-AFK + Solo Guard Test)
 		local sysCard = createSectionCard(settingsRight, "card_system", "Active", 2, true)
 		local autoRejoinSwitch = createSwitchRow(sysCard, "lbl_autorejoin", "Auto-teleports to Lobby on kick/error", state.autoRejoin, 1, function(v)
 			state.autoRejoin = v
@@ -17290,7 +16899,6 @@ local function buildLeonHubUI()
 		afkLbl.Parent = afkRow
 		registerText(afkLbl, "lbl_antiafk")
 
-		-- สถานะ Solo Guard (เปิดอัตโนมัติทุกครั้งที่รัน แต่สามารถกดปิดชั่วคราวได้)
 		local soloStatusRow = Instance.new("Frame")
 		soloStatusRow.LayoutOrder = 4
 		soloStatusRow.Size = UDim2.new(1, 0, 0, 26)
@@ -17345,7 +16953,6 @@ local function buildLeonHubUI()
 			end
 		end
 
-		-- Right 3: Config & Save
 		local cfgCard = createSectionCard(settingsRight, "card_config", configManager.canSave and ("Auto-Save • " .. SCRIPT_VERSION) or "No Save", 3, true)
 		local cfgStatus = Instance.new("TextLabel")
 		cfgStatus.LayoutOrder = 1
@@ -17418,14 +17025,12 @@ local function buildLeonHubUI()
 	end
 	buildSettingsTab()
 
-	-- เปิดแท็บ Home เป็นหน้าแรก + sync ธีมและภาษาที่โหลดจาก Config
 	applyTheme(state.themeName, true)
 	applyLanguage(state.language, true)
 	refreshAllThaiTextSizes()
 	setActiveTab(defaultTabId)
 	refreshActivityIndicators()
 
-	-- อัปเดตรายชื่ออาวุธและจำนวนอาหารปรุงสุกอัตโนมัติเมื่อเก็บ/เปลี่ยนไอเทม
 	local function onInventoryChanged()
 		ensureSelectedMeleeWeapon()
 		ensureSelectedGunWeapon()
@@ -17452,7 +17057,6 @@ local function buildLeonHubUI()
 		onInventoryChanged()
 	end))
 
-	-- กดปุ่ม End บนคีย์บอร์ดเพื่อเปิด/ซ่อน UI
 	table.insert(connections, UserInputService.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Enum.KeyCode.End then
 			if UserInputService:GetFocusedTextBox() then return end
@@ -17474,7 +17078,6 @@ if not okUI then
 	end)
 end
 
--- ใช้งานค่าที่โหลดจาก Config ทันที (Fullbright / Pass Trees & Rocks)
 if state.fullbright or state.removeFog then
 	applyFullbright()
 end
@@ -17482,7 +17085,6 @@ if shouldPassObstacles() then
 	syncPassObstacles()
 end
 
--- เริ่มลูปการทำงานพื้นหลังทั้งหมด
 antiAfkRejoin.start()
 npcEsp.start()
 startAutoFarmAnimalsLoop()
@@ -17501,12 +17103,10 @@ sleepSystem.startLoop()
 forestNpcSystem.startLoop()
 soloGuard.start()
 
--- ลูปสแตมิน่าไม่จำกัด (Infinite Stamina) + หลบเสือ/เสือสมิงพุ่งงับอัตโนมัติ (Auto Dodge)
 do
 	local origStaminaDrainMult = tonumber(localPlayer:GetAttribute("PerkStaminaDrainMultiplier")) or 1
 	local wasInfStamina = false
 
-	-- ใช้ Stepped (ทำงานก่อน Heartbeat ของระบบลด Stamina ในเกม) เพื่อให้สแตมิน่าไม่ลดจริงทั้งตอนเดินเองและตอนสคริปต์วิ่ง
 	table.insert(connections, RunService.Stepped:Connect(function()
 		if not isRunning then return end
 		if state.infiniteStamina then
@@ -17561,15 +17161,12 @@ do
 			local animT = animStart and ((workspace:GetServerTimeNow() - animStart) * animSpeed) or nil
 
 			if type(anim) == "string" then
-				-- เสือธรรมดา (TigerFxClient):
-				-- Pounce_Fierce: ง้าง 0..1.29s -> กระโดดใส่ 1.29..1.75s (หลบจังหวะเริ่มพุ่ง 1.10..1.78s ไม่หลบก่อนตอนง้าง!)
 				if anim == "Pounce_Fierce" then
 					if serial ~= nil and dodgedSerial[model] == serial then return false, nil end
 					if animT and animT >= 1.10 and animT <= 1.78 then
 						return true, serial
 					end
 					return false, nil
-				-- Run_Pounce: วิ่งง้าง 0..0.50s -> กระโดดใส่ 0.50..0.96s (หลบจังหวะเริ่มพุ่ง 0.34..1.00s)
 				elseif anim == "Run_Pounce" then
 					if serial ~= nil and dodgedSerial[model] == serial then return false, nil end
 					if animT and animT >= 0.34 and animT <= 1.00 then
@@ -17587,7 +17184,6 @@ do
 						return false, nil
 					end
 					if serial ~= nil and dodgedSerial[model] == serial then return false, nil end
-					-- เสือสมิง (SaminConfig.Pounce.Windup = 0.8s, Flight = 0.46s): รอให้พ้นช่วงง้างก่อนค่อยพุ่งหลบ
 					if not animT or animT >= 0.58 then
 						return true, serial
 					end
@@ -17595,7 +17191,6 @@ do
 				end
 			end
 
-			-- ตรวจจับจังหวะกระโดดลอยตัวพุ่งเข้ามาหาเราโดยตรง (รองรับทั้งเสือธรรมดาและเสือสมิงทุกเฟส)
 			local vel = root.AssemblyLinearVelocity
 			local flatVel = Vector3.new(vel.X, 0, vel.Z)
 			if flatToMe.Magnitude > 0.5 and flatVel.Magnitude >= 36 then
@@ -17671,12 +17266,10 @@ do
 							if toThreat.Magnitude > 0.5 then
 								local fwd = toThreat.Unit
 								local side = Vector3.new(-fwd.Z, 0, fwd.X)
-								-- พุ่งเฉียงออกด้านข้างตั้งฉากกับแนวกระโดดของเสือ (หลุดเส้นทางกระโดดทันที)
 								dodgeDir = (side * (0.95 * dodgeSign) - fwd * 0.30).Unit
 							else
 								dodgeDir = myRoot.CFrame.RightVector * dodgeSign
 							end
-							-- แย่งการคุมทิศจาก _ChaseMove ชั่วคราว เพื่อให้ระบบ Dash พุ่งออกข้างจริง ไม่พุ่งสวนเข้าปากเสือ
 							setChaseDriveTarget(myRoot.Position + dodgeDir * 28, 0.32)
 							myRoot.CFrame = CFrame.lookAt(myRoot.Position, myRoot.Position + dodgeDir)
 							myHum:Move(dodgeDir, false)
