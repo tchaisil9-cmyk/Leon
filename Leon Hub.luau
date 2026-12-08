@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "v1.8"
+local SCRIPT_VERSION = "v1.9"
 local ENV_REGISTRY_KEY = "__rbxs_ctx_9f3a2c"
 local ENV_SLEEPRUN_KEY = "__rbxs_sr_9f3a2c"
 local ENV_RELOAD_KEY = "__rbxs_rc_9f3a2c"
@@ -375,6 +375,12 @@ local state = {
 	enabled = true, -- Monster ESP
 	campfireESP = true,
 	npcESP = false,
+	animalESP = false,
+	banditESP = false,
+	playerESP = false,
+	digESP = false,
+	chestESP = false,
+	banditDropESP = false,
 	fullbright = false,
 	removeFog = false,
 	passObstaclesManual = false,
@@ -413,6 +419,11 @@ local state = {
 	autoFarmBosses = false,
 	autoNightMonsters = false,
 	autoDigChests = false,
+	digTimeMode = "All", -- "All" | "Day"
+	autoOpenChests = false,
+	chestTimeMode = "All", -- "All" | "Night"
+	chestTierFilter = { [1] = true, [2] = true, [3] = true },
+	autoFarmBandits = false,
 	autoChopWood = false,
 	autoMineOre = false,
 	autoRollPerk = false,
@@ -513,6 +524,12 @@ do
 			enabled = state.enabled == true,
 			campfireESP = state.campfireESP == true,
 			npcESP = state.npcESP == true,
+			animalESP = state.animalESP == true,
+			banditESP = state.banditESP == true,
+			playerESP = state.playerESP == true,
+			digESP = state.digESP == true,
+			chestESP = state.chestESP == true,
+			banditDropESP = state.banditDropESP == true,
 			fullbright = state.fullbright == true,
 			removeFog = state.removeFog == true,
 			passObstaclesManual = state.passObstaclesManual == true,
@@ -550,6 +567,15 @@ do
 			autoFarmMonsters = state.autoFarmMonsters == true,
 			autoFarmBosses = state.autoFarmBosses == true,
 			autoDigChests = state.autoDigChests == true,
+			digTimeMode = (state.digTimeMode == "Day") and "Day" or "All",
+			autoOpenChests = state.autoOpenChests == true,
+			chestTimeMode = (state.chestTimeMode == "Night") and "Night" or "All",
+			chestTierFilter = {
+				["1"] = state.chestTierFilter[1] ~= false,
+				["2"] = state.chestTierFilter[2] ~= false,
+				["3"] = state.chestTierFilter[3] ~= false,
+			},
+			autoFarmBandits = state.autoFarmBandits == true,
 			autoChopWood = state.autoChopWood == true,
 			autoMineOre = state.autoMineOre == true,
 			autoRollPerk = state.autoRollPerk == true,
@@ -617,6 +643,12 @@ do
 		if type(data.enabled) == "boolean" then state.enabled = data.enabled end
 		if type(data.campfireESP) == "boolean" then state.campfireESP = data.campfireESP end
 		if type(data.npcESP) == "boolean" then state.npcESP = data.npcESP end
+		if type(data.animalESP) == "boolean" then state.animalESP = data.animalESP end
+		if type(data.banditESP) == "boolean" then state.banditESP = data.banditESP end
+		if type(data.playerESP) == "boolean" then state.playerESP = data.playerESP end
+		if type(data.digESP) == "boolean" then state.digESP = data.digESP end
+		if type(data.chestESP) == "boolean" then state.chestESP = data.chestESP end
+		if type(data.banditDropESP) == "boolean" then state.banditDropESP = data.banditDropESP end
 		if type(data.fullbright) == "boolean" then state.fullbright = data.fullbright end
 		if type(data.removeFog) == "boolean" then state.removeFog = data.removeFog end
 		if type(data.passObstaclesManual) == "boolean" then state.passObstaclesManual = data.passObstaclesManual end
@@ -699,10 +731,23 @@ do
 		if type(data.autoFarmMonsters) == "boolean" then state.autoFarmMonsters = data.autoFarmMonsters end
 		if type(data.autoFarmBosses) == "boolean" then state.autoFarmBosses = data.autoFarmBosses end
 		if type(data.autoDigChests) == "boolean" then state.autoDigChests = data.autoDigChests end
+		if data.digTimeMode == "All" or data.digTimeMode == "Day" then state.digTimeMode = data.digTimeMode end
+		if type(data.autoOpenChests) == "boolean" then state.autoOpenChests = data.autoOpenChests end
+		if data.chestTimeMode == "All" or data.chestTimeMode == "Night" then state.chestTimeMode = data.chestTimeMode end
+		if type(data.chestTierFilter) == "table" then
+			for t = 1, 3 do
+				local v = data.chestTierFilter[tostring(t)]
+				if v == nil then v = data.chestTierFilter[t] end
+				if type(v) == "boolean" then
+					state.chestTierFilter[t] = v
+				end
+			end
+		end
+		if type(data.autoFarmBandits) == "boolean" then state.autoFarmBandits = data.autoFarmBandits end
 		if type(data.autoChopWood) == "boolean" then state.autoChopWood = data.autoChopWood end
 		if type(data.autoMineOre) == "boolean" then state.autoMineOre = data.autoMineOre end
-		-- Gathering เปิดได้ทีละ 1 โหมดเท่านั้น (Auto Dig / Auto Chop / Auto Mine)
-		if state.autoDigChests then
+		-- Gathering: Dig & OpenChest เปิดคู่กันได้ แต่ไม่ซ้อนกับ Chop / Mine
+		if state.autoDigChests or state.autoOpenChests then
 			state.autoChopWood = false
 			state.autoMineOre = false
 		elseif state.autoChopWood then
@@ -785,6 +830,12 @@ do
 		state.enabled = true
 		state.campfireESP = true
 		state.npcESP = false
+		state.animalESP = false
+		state.banditESP = false
+		state.playerESP = false
+		state.digESP = false
+		state.chestESP = false
+		state.banditDropESP = false
 		state.fullbright = false
 		state.removeFog = false
 		state.passObstaclesManual = false
@@ -822,6 +873,11 @@ do
 		state.autoFarmMonsters = false
 		state.autoFarmBosses = false
 		state.autoDigChests = false
+		state.digTimeMode = "All"
+		state.autoOpenChests = false
+		state.chestTimeMode = "All"
+		state.chestTierFilter = { [1] = true, [2] = true, [3] = true }
+		state.autoFarmBandits = false
 		state.autoChopWood = false
 		state.autoMineOre = false
 		state.autoRollPerk = false
@@ -940,9 +996,12 @@ local function shouldPassObstacles()
 	end
 	return state.autoFarmAnimals
 		or state.autoFarmMonsters
+		or state.autoFarmBandits
 		or state.autoFarmBosses
 		or state.autoDigChests
+		or state.autoOpenChests
 		or (state.autoMineOre and state.mineOreMode == "Center")
+		or forestNpcSystem.isBusy
 end
 
 local setPassObstaclesBtnVisual -- ผูกหลังสร้างปุ่ม UI
@@ -1872,6 +1931,9 @@ do
 	end
 
 	function npcEsp.start()
+		if type(npcEsp.extraStart) == "function" then
+			npcEsp.extraStart()
+		end
 		for _, def in ipairs(NPC_TAGS) do
 			table.insert(connections, CollectionService:GetInstanceAddedSignal(def.tag):Connect(function(inst)
 				if isRunning then
@@ -1930,6 +1992,321 @@ do
 		for _, model in ipairs(keys) do
 			removeNpc(model)
 		end
+		if type(npcEsp.extraCleanup) == "function" then
+			pcall(npcEsp.extraCleanup)
+		end
+	end
+end
+
+-- ==========================================
+-- ระบบ Extra ESP 6 หมวด: Animals (ตามฟิลเตอร์), Bandits, Players, DigSites, Chests (ตาม Tier 1/2/3), Bandit Drops
+-- ==========================================
+do
+	local trackedExtra = {} -- [Instance] = { kind, highlight, billboard, label, part, baseName, color }
+
+	local TIER_COLORS = {
+		[1] = Color3.fromRGB(56, 189, 248),  -- Tier 1: ฟ้า
+		[2] = Color3.fromRGB(192, 132, 252), -- Tier 2: ม่วง
+		[3] = Color3.fromRGB(250, 204, 21),  -- Tier 3: ทอง
+	}
+
+	local function destroyExtraEntry(key)
+		local e = trackedExtra[key]
+		if not e then return end
+		trackedExtra[key] = nil
+		if e.highlight and e.highlight.Parent then
+			pcall(function() e.highlight:Destroy() end)
+		end
+		if e.billboard and e.billboard.Parent then
+			pcall(function() e.billboard:Destroy() end)
+		end
+	end
+
+	local function getAttachPart(inst)
+		if not inst or not inst.Parent then return nil end
+		if inst:IsA("BasePart") then return inst end
+		if inst:IsA("Attachment") and inst.Parent and inst.Parent:IsA("BasePart") then return inst.Parent end
+		if inst:IsA("ProximityPrompt") then
+			local p = inst.Parent
+			if p and p:IsA("BasePart") then return p end
+			if p and p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") then return p.Parent end
+		end
+		if inst:IsA("Model") then
+			return inst:FindFirstChild("Head")
+				or inst:FindFirstChild("HumanoidRootPart")
+				or inst.PrimaryPart
+				or inst:FindFirstChildWhichIsA("BasePart", true)
+		end
+		return nil
+	end
+
+	local function ensureExtraEntry(key, kind, adornTarget, part, baseName, color, useHighlight, yOffset)
+		if not key or not part or not part.Parent then return end
+		local existing = trackedExtra[key]
+		if existing then
+			existing.baseName = baseName
+			existing.color = color
+			existing.part = part
+			if existing.label and existing.label.Parent then
+				existing.label.TextColor3 = color
+			end
+			if existing.highlight and existing.highlight.Parent then
+				existing.highlight.FillColor = color
+				existing.highlight.OutlineColor = color
+			end
+			return existing
+		end
+
+		local hl = nil
+		if useHighlight and adornTarget and adornTarget.Parent then
+			hl = Instance.new("Highlight")
+			hl.Name = RUN_TAG .. "_ExtraHL"
+			hl.Adornee = adornTarget
+			hl.FillColor = color
+			hl.OutlineColor = color
+			hl.FillTransparency = 0.68
+			hl.OutlineTransparency = 0.1
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			hl.Parent = adornTarget
+		end
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = RUN_TAG .. "_ExtraBB"
+		bb.Adornee = part
+		bb.Size = UDim2.fromOffset(170, 22)
+		bb.StudsOffset = Vector3.new(0, yOffset or 3.2, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = 2500
+		bb.Parent = part
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = baseName
+		lbl.TextColor3 = color
+		lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		lbl.TextStrokeTransparency = 0.25
+		lbl.TextSize = 12
+		lbl.Font = Enum.Font.GothamBold
+		lbl.Parent = bb
+
+		local entry = {
+			kind = kind,
+			highlight = hl,
+			billboard = bb,
+			label = lbl,
+			part = part,
+			baseName = baseName,
+			color = color,
+		}
+		trackedExtra[key] = entry
+		return entry
+	end
+
+	local function parseSpeciesQuick(modelName)
+		local s = tostring(modelName or "")
+		s = s:gsub("_%d+$", ""):gsub("%d+$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+		return s
+	end
+
+	local function isAnimalAllowedByFilter(model)
+		if state.selectAllAnimals then
+			return true
+		end
+		local f = state.selectedAnimals
+		if type(f) ~= "table" then
+			return false
+		end
+		local attrSp = model:GetAttribute("Species") or model:GetAttribute("AnimalType") or model:GetAttribute("Type")
+		if type(attrSp) == "string" and attrSp ~= "" and f[attrSp] == true then
+			return true
+		end
+		local sp = parseSpeciesQuick(model.Name)
+		if f[sp] == true then
+			return true
+		end
+		local lower = string.lower(model.Name)
+		for k, v in pairs(f) do
+			if v == true and string.find(lower, string.lower(tostring(k)), 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function scanExtraEspOnce()
+		local seen = {}
+		local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local myPos = myRoot and myRoot.Position
+
+		-- 1) Animals ESP (เฉพาะสัตว์ที่เปิดใน Animal Filter — รวมทั้ง workspace.Animals และ workspace.Beasts เช่น Tiger)
+		if state.animalESP then
+			for _, folderName in ipairs({ "Animals", "Beasts" }) do
+				local folder = workspace:FindFirstChild(folderName)
+				if folder then
+					for _, m in ipairs(folder:GetChildren()) do
+						if m:IsA("Model") then
+							local lm = string.lower(m.Name)
+							if not string.find(lm, "saming", 1, true) and not string.find(lm, "preta", 1, true) and isAnimalAllowedByFilter(m) then
+								local hum = m:FindFirstChildOfClass("Humanoid")
+								if hum and hum.Health > 0 then
+									local part = getAttachPart(m)
+									if part then
+										seen[m] = true
+										local sp = parseSpeciesQuick(m.Name)
+										local col = (folderName == "Beasts") and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(74, 222, 128)
+										ensureExtraEntry(m, "animal", m, part, sp, col, true, 3.2)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		-- 2) Bandits ESP (กองโจร)
+		if state.banditESP then
+			local banditsFolder = workspace:FindFirstChild("Bandits")
+			if banditsFolder then
+				for _, desc in ipairs(banditsFolder:GetDescendants()) do
+					if desc:IsA("Humanoid") and desc.Health > 0 and desc.Parent and desc.Parent:IsA("Model") then
+						local m = desc.Parent
+						local part = getAttachPart(m)
+						if part then
+							seen[m] = true
+							ensureExtraEntry(m, "bandit", m, part, "Bandit", Color3.fromRGB(251, 146, 60), true, 3.5)
+						end
+					end
+				end
+			end
+		end
+
+		-- 3) Players ESP (ผู้เล่นอื่น)
+		if state.playerESP then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= localPlayer and plr.Character then
+					local ch = plr.Character
+					local hum = ch:FindFirstChildOfClass("Humanoid")
+					local part = getAttachPart(ch)
+					if hum and hum.Health > 0 and part then
+						seen[ch] = true
+						local hpPct = (hum.MaxHealth > 0) and math.floor((hum.Health / hum.MaxHealth) * 100) or 100
+						ensureExtraEntry(ch, "player", ch, part, string.format("%s (%d%%)", plr.Name, hpPct), Color3.fromRGB(34, 211, 238), true, 3.8)
+					end
+				end
+			end
+		end
+
+		-- 4 & 5) DigSites ESP (หลุมขุด) + Chests ESP (กล่องแยกสีตาม Tier 1/2/3 และกรองตาม chestTierFilter)
+		if state.digESP or state.chestESP then
+			local function scanDigContainer(container)
+				if not container then return end
+				for _, desc in ipairs(container:GetDescendants()) do
+					if desc:IsA("ProximityPrompt") and desc.Enabled then
+						local parentName = desc.Parent and string.lower(desc.Parent.Name) or ""
+						local txt = string.lower(desc.Name .. " " .. tostring(desc.ActionText) .. " " .. tostring(desc.ObjectText) .. " " .. parentName)
+						local isOpen = (string.find(txt, "open chest", 1, true) ~= nil)
+							or (string.find(txt, "unlock", 1, true) ~= nil)
+							or (string.find(txt, "เปิดกล่อง", 1, true) ~= nil)
+							or (string.find(txt, "เปิดหีบ", 1, true) ~= nil)
+						local targetModel = desc:FindFirstAncestorOfClass("Model")
+						local key = targetModel or desc
+						local part = getAttachPart(desc) or (targetModel and getAttachPart(targetModel))
+						if part then
+							if isOpen and state.chestESP then
+								local tier = tonumber(string.match(tostring(desc.ActionText or ""), "Tier%s*(%d+)"))
+									or (targetModel and tonumber(targetModel:GetAttribute("ChestTier")))
+									or 1
+								if not state.chestTierFilter or state.chestTierFilter[tier] ~= false then
+									seen[key] = true
+									local col = TIER_COLORS[tier] or TIER_COLORS[1]
+									ensureExtraEntry(key, "chest", targetModel or part, part, string.format("Chest T%d", tier), col, true, 3.0)
+								end
+							elseif (not isOpen) and state.digESP then
+								seen[key] = true
+								ensureExtraEntry(key, "dig", nil, part, "● DigSite", Color3.fromRGB(250, 204, 21), false, 2.6)
+							end
+						end
+					end
+				end
+			end
+			scanDigContainer(workspace:FindFirstChild("DigSites"))
+			scanDigContainer(workspace:FindFirstChild("LocalDigSites"))
+			for _, child in ipairs(workspace:GetChildren()) do
+				if child:IsA("Model") and string.find(string.lower(child.Name), "digsite", 1, true) then
+					scanDigContainer(child)
+				end
+			end
+		end
+
+		-- 6) Bandit Drops ESP (ของดรอปโจร — ป้ายอย่างเดียวไม่ใส่ Highlight)
+		if state.banditDropESP then
+			local drops = workspace:FindFirstChild("BanditDrops")
+			if drops then
+				for _, item in ipairs(drops:GetChildren()) do
+					local part = getAttachPart(item)
+					if part then
+						seen[item] = true
+						ensureExtraEntry(item, "drop", nil, part, "★ " .. tostring(item.Name), Color3.fromRGB(253, 224, 71), false, 2.4)
+					end
+				end
+			end
+		end
+
+		-- ลบรายการที่หายไปหรือถูกปิด ESP / ไม่ตรงฟิลเตอร์แล้ว และอัปเดตระยะ (m)
+		local toRemove = {}
+		for key, entry in pairs(trackedExtra) do
+			if not seen[key] or not key.Parent or not entry.part or not entry.part.Parent then
+				table.insert(toRemove, key)
+			elseif entry.label and entry.label.Parent then
+				if myPos then
+					local d = math.floor((entry.part.Position - myPos).Magnitude)
+					entry.label.Text = string.format("%s [%dm]", entry.baseName, d)
+				else
+					entry.label.Text = entry.baseName
+				end
+			end
+		end
+		for _, k in ipairs(toRemove) do
+			destroyExtraEntry(k)
+		end
+	end
+
+	function npcEsp.extraRefresh()
+		if isRunning then
+			pcall(scanExtraEspOnce)
+		end
+	end
+
+	function npcEsp.extraCleanup()
+		local keys = {}
+		for k in pairs(trackedExtra) do
+			table.insert(keys, k)
+		end
+		for _, k in ipairs(keys) do
+			destroyExtraEntry(k)
+		end
+	end
+
+	local extraStarted = false
+	function npcEsp.extraStart()
+		if extraStarted then return end
+		extraStarted = true
+		task.spawn(function()
+			while isRunning do
+				local anyOn = state.animalESP or state.banditESP or state.playerESP or state.digESP or state.chestESP or state.banditDropESP
+				if anyOn then
+					pcall(scanExtraEspOnce)
+					task.wait(0.4)
+				else
+					if next(trackedExtra) ~= nil then
+						npcEsp.extraCleanup()
+					end
+					task.wait(0.7)
+				end
+			end
+		end)
 	end
 end
 
@@ -2165,8 +2542,10 @@ end
 local function anyAutoFarmActive()
 	return state.autoFarmAnimals
 		or state.autoFarmMonsters
+		or state.autoFarmBandits
 		or state.autoFarmBosses
 		or state.autoDigChests
+		or state.autoOpenChests
 		or state.autoChopWood
 		or state.autoMineOre
 		or sleepSystem.isBusy
@@ -2647,6 +3026,131 @@ do
 		return mag > 0 or reserve > 0
 	end
 
+	function gunCombat.isShotgun(tool)
+		if not tool or not tool:IsA("Tool") then
+			return false
+		end
+		if gunCombat.isDuoGun(tool) then
+			return false
+		end
+		if tool.Name == "Double Barrel" then
+			return true
+		end
+		local cfg = gunCombat.getConfig(tool.Name)
+		local spread = (type(cfg) == "table" and type(cfg.Shot) == "table") and (tonumber(cfg.Shot.Spread) or 0) or 0
+		return spread >= 3
+	end
+
+	local function findToolLocal(toolName)
+		if type(toolName) ~= "string" or toolName == "" then
+			return nil
+		end
+		for _, cont in ipairs({ localPlayer.Character, localPlayer:FindFirstChild("Backpack") }) do
+			if cont then
+				local t = cont:FindFirstChild(toolName)
+				if t and t:IsA("Tool") then
+					return t
+				end
+			end
+		end
+		return nil
+	end
+
+	function gunCombat.findOwnedRifle()
+		local r = findToolLocal("Rifle")
+		if r and gunCombat.isGun(r) and gunCombat.hasAmmo(r) then
+			return r
+		end
+		return nil
+	end
+
+	function gunCombat.findOwnedDuoGun()
+		-- ถ้าผู้ใช้เลือก DuoGun ไว้แล้วและมีกระสุน ใช้กระบอกที่เลือกก่อน
+		if type(state.selectedGunWeapon) == "string" and state.selectedGunWeapon ~= "" then
+			local sel = findToolLocal(state.selectedGunWeapon)
+			if sel and gunCombat.isDuoGun(sel) and gunCombat.hasAmmo(sel) then
+				return sel
+			end
+		end
+		for _, name in ipairs({ "Tiger DuoGun", "TOP DuoGun", "CC DuoGun", "Black DuoGun", "DuoGuns", "DuoGunsRed", "DuoGunsWhite" }) do
+			local t = findToolLocal(name)
+			if t and gunCombat.isDuoGun(t) and gunCombat.hasAmmo(t) then
+				return t
+			end
+		end
+		for _, cont in ipairs({ localPlayer.Character, localPlayer:FindFirstChild("Backpack") }) do
+			if cont then
+				for _, c in ipairs(cont:GetChildren()) do
+					if c:IsA("Tool") and gunCombat.isDuoGun(c) and gunCombat.hasAmmo(c) then
+						return c
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	function gunCombat.selectGunForCombat(preferredType, dist, isPreta, isFlying)
+		local d = tonumber(dist) or 0
+		-- ผีเปรตบังคับใช้ปืนไรเฟิลอย่างเดียว
+		if isPreta or preferredType == "Rifle" then
+			return gunCombat.findOwnedRifle()
+		end
+
+		local chosen = nil
+		if preferredType == "DuoGun" or preferredType == "Pistol" then
+			chosen = gunCombat.findOwnedDuoGun()
+		else
+			local selTool = findToolLocal(state.selectedGunWeapon)
+			if selTool and gunCombat.isGun(selTool) and gunCombat.hasAmmo(selTool) then
+				-- ห้ามใช้ลูกซองยิงตัวบิน
+				if not (isFlying and gunCombat.isShotgun(selTool)) then
+					chosen = selTool
+				end
+			end
+			if not chosen then
+				chosen = gunCombat.findOwnedDuoGun() or gunCombat.findOwnedRifle()
+			end
+		end
+
+		-- กฎสลับปืนตามระยะ: ถ้าเป้าหมายอยู่ไกลเกินระยะหวังผลของปืนที่เลือก -> สลับไปใช้ปืนไรเฟิลยิงแทนอัตโนมัติ
+		if chosen then
+			local _, _, cfg = gunCombat.getAmmoStatus(chosen)
+			local effRange = gunCombat.getShootRange(chosen, cfg, false, isFlying)
+			if d > effRange then
+				local rifle = gunCombat.findOwnedRifle()
+				if rifle then
+					return rifle
+				end
+			end
+			return chosen
+		end
+
+		return gunCombat.findOwnedRifle()
+	end
+
+	function gunCombat.tryDash(ctx, char, myHum, myRoot, moveDir, cooldown)
+		if not mobileActions or type(mobileActions.Fire) ~= "function" then
+			return false
+		end
+		local now = os.clock()
+		local cd = tonumber(cooldown) or 1.8
+		if (now - (ctx.lastDashTime or 0)) < cd then
+			return false
+		end
+		ctx.lastDashTime = now
+		if moveDir and moveDir.Magnitude > 0.1 and myRoot and myRoot.Parent then
+			local flat = Vector3.new(moveDir.X, 0, moveDir.Z)
+			if flat.Magnitude > 0.1 then
+				setChaseDriveTarget(myRoot.Position + flat.Unit * 14, 0.35)
+			end
+		end
+		pcall(function()
+			capGuard.call(mobileActions.Fire, "Dash", "Begin")
+		end)
+		return true
+	end
+
 	function gunCombat.getShootRange(tool, cfg, isPreta, isOverheadFlying)
 		local isDuo = gunCombat.isDuoGun(tool)
 		if isDuo then
@@ -2660,7 +3164,7 @@ do
 				reachMult = 1.5
 			end
 			local rawDuoRange = 170 * reachMult
-			return math.floor(rawDuoRange * 0.94), rawDuoRange
+			return math.floor(rawDuoRange * 0.88), rawDuoRange
 		end
 
 		local shotCfg = (type(cfg) == "table" and type(cfg.Shot) == "table") and cfg.Shot or {}
@@ -2668,16 +3172,15 @@ do
 		local spread = tonumber(shotCfg.Spread) or 0
 		local falloffStart = tonumber(shotCfg.FalloffStart) or 25
 
-		-- ไรเฟิล (ระยะ 800, ไม่มี spread) ใช้ระยะเต็ม 800 ตามเดิม
+		-- ไรเฟิล (ระยะ 800, ไม่มี spread) ใช้ระยะเต็ม 800
 		if rawRange >= 400 and spread <= 1 then
 			return rawRange, rawRange
 		end
 
-		-- ปืนลูกซอง (Double Barrel: Range=80, FalloffStart=25, Spread=6) เข้าใกล้ให้กระสุนโดนเต็มๆ
-		-- แต่ถ้าสู้ผีเปรตหรือตัวบินเหนือหัว อนุญาตให้ยิงได้ถึงระยะสูงสุดของปืน (~75m)
-		local hardCap = math.max(18, math.floor(rawRange * 0.94))
-		if spread >= 3 and not isPreta and not isOverheadFlying then
-			return math.min(hardCap, math.max(42, math.floor(falloffStart * 1.9))), rawRange
+		-- ปืนลูกซอง (Double Barrel: Range=80, FalloffStart=25, Spread=6) เข้าใกล้ให้ลูกปรายโดนเต็มๆ (<= 34 studs)
+		local hardCap = math.max(18, math.floor(rawRange * 0.88))
+		if spread >= 3 then
+			return math.min(hardCap, math.max(28, math.floor(falloffStart * 1.35))), rawRange
 		end
 		return hardCap, rawRange
 	end
@@ -2797,15 +3300,53 @@ do
 		return 0
 	end
 
-	function gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, targetModel, targetRoot, isMonster, labelName)
+	function gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, targetModel, targetRoot, isMonster, labelName, targetHum)
 		if soloGuard.paused then
 			stopAutoFarmMovement()
 			return "paused", 0, false, nil
 		end
 		local now = os.clock()
 		local isDuo = gunCombat.isDuoGun(tool)
+		local isShot = gunCombat.isShotgun(tool)
 		local mag, reserve, cfg = gunCombat.getAmmoStatus(tool)
 		local gunFire, gunReload, duoGunsShot = getGunRemotes()
+
+		-- ตรวจจับการยิงไม่โดน (Miss Detection) ใช้ร่วมกันทุกโหมด: ถ้ายิงเป้าหมายตัวเดิมไม่เข้า -> สลับเล็ง -> เปลี่ยนเป้าหมายทันที
+		local tHum = targetHum or (targetModel and targetModel:FindFirstChildOfClass("Humanoid"))
+		if tHum and tHum.Parent then
+			if ctx._missTarget ~= targetModel then
+				ctx._missTarget = targetModel
+				ctx._missLastHp = tHum.Health
+				ctx._missPendingAt = nil
+				ctx._missPendingHp = nil
+				ctx._missCount = 0
+			elseif tHum.Health < (ctx._missLastHp or tHum.Health) then
+				ctx._missLastHp = tHum.Health
+				ctx._missPendingAt = nil
+				ctx._missPendingHp = nil
+				ctx._missCount = 0
+			elseif ctx._missPendingAt ~= nil then
+				local checkDelay = isDuo and 0.42 or 0.38
+				if (now - ctx._missPendingAt) >= checkDelay then
+					local noDmg = (tHum.Health >= (ctx._missPendingHp or ctx._missLastHp or tHum.Health))
+					ctx._missPendingAt = nil
+					ctx._missPendingHp = nil
+					if noDmg then
+						ctx._missCount = (ctx._missCount or 0) + 1
+						local flipAt = isDuo and 2 or 1
+						local skipAt = isDuo and 4 or 2
+						if ctx._missCount == flipAt then
+							ctx.preferAimPart = (ctx.preferAimPart == "head") and "body" or "head"
+						elseif ctx._missCount >= skipAt then
+							ctx._missCount = 0
+							ctx._missTarget = nil
+							ctx.preferAimPart = "body"
+							return "missed_skip", (targetRoot.Position - myRoot.Position).Magnitude, false, nil
+						end
+					end
+				end
+			end
+		end
 
 		local myPos = myRoot.Position
 		local tPos = targetRoot.Position
@@ -2921,7 +3462,9 @@ do
 		local losTag = (aimPartUsed == "head" and clearLOS) and " [Head]" or ""
 
 		if dist > maxShootRange then
-			local approachStop = isPreta and math.max(60, maxShootRange * 0.88) or math.max(12, maxShootRange * 0.80)
+			local approachStop = isPreta and math.max(60, maxShootRange * 0.88)
+				or (isShot and math.min(24, math.max(12, maxShootRange * 0.72)))
+				or math.max(12, maxShootRange * 0.78)
 			stepChaseMovement(ctx, char, myHum, myRoot, tPos, nil, approachStop)
 			losTag = " [Approach]"
 		elseif isMonster and dist < kiteMin and flatTo.Magnitude > 1.0 then
@@ -2998,14 +3541,31 @@ do
 
 		if canFireNow then
 			ctx.lastGunFireTime = now
+			if tHum and tHum.Parent and ctx._missPendingAt == nil then
+				ctx._missPendingAt = now
+				ctx._missPendingHp = tHum.Health
+			end
+			-- ดักหน้าเล็กน้อยสำหรับเป้าหมายที่กำลังเคลื่อนที่เพื่อให้ปืนทุกกระบอกยิงโดนแม่นขึ้น
+			local leadAim = aimTarget
+			local okV, tVel = pcall(function() return targetRoot.AssemblyLinearVelocity end)
+			if okV and typeof(tVel) == "Vector3" then
+				local flatV = Vector3.new(tVel.X, 0, tVel.Z)
+				if flatV.Magnitude > 3 then
+					local leadVec = flatV * 0.06
+					if leadVec.Magnitude > 3.5 then
+						leadVec = leadVec.Unit * 3.5
+					end
+					leadAim = aimTarget + leadVec
+				end
+			end
 			if isDuo then
 				ctx.duoGunSide = (ctx.duoGunSide == "Left") and "Right" or "Left"
 				local side = ctx.duoGunSide
 				pcall(function()
-					duoGunsShot:FireServer(side, aimTarget)
+					duoGunsShot:FireServer(side, leadAim)
 				end)
 			else
-				local aimVec = aimTarget - aimOrigin
+				local aimVec = leadAim - aimOrigin
 				local aimDir = (aimVec.Magnitude > 0.01) and aimVec.Unit or myRoot.CFrame.LookVector
 				local seedMax = tonumber(cfg.SeedMax) or 1073741824
 				local seed = math.random(1, seedMax)
@@ -3022,7 +3582,7 @@ do
 			)
 		end
 
-		return "ok", dist, canFireNow, aimPartUsed
+		return "ok", dist, canFireNow, aimPartUsed, clearLOS
 	end
 end
 
@@ -3072,6 +3632,77 @@ do
 			if ok then
 				return res == true
 			end
+		end
+		return false
+	end
+
+	function skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, targetModel, targetRoot, dist, clearLOS, forceAllow)
+		if (not state.autoSkill and not forceAllow) or not mobileActions or type(mobileActions.Fire) ~= "function" then
+			return false
+		end
+		if not char or not myRoot or not myRoot.Parent or not tool or not tool:IsA("Tool") or not gunCombat.isDuoGun(tool) then
+			return false
+		end
+		if not targetModel or not targetModel.Parent or not targetRoot or not targetRoot.Parent then
+			return false
+		end
+		-- เช็คว่าไม่ได้กำลังร่ายสกิลค้างอยู่
+		if char:GetAttribute("SkillCasting") == true or localPlayer:GetAttribute("DuoGunsCasting") == true then
+			return false
+		end
+		-- เช็คระยะ + เส้นสายตา (LOS) + ล็อกทิศทางให้โดนเป้าหมายจริงก่อนกดสกิล
+		if not clearLOS then
+			return false
+		end
+		local _, _, cfg = gunCombat.getAmmoStatus(tool)
+		local maxShootRange = gunCombat.getShootRange(tool, cfg, false, false)
+		local skillMaxRange = math.min(maxShootRange, (tool.Name == "Tiger DuoGun" or tool.Name == "TOP DuoGun" or tool.Name == "CC DuoGun") and 150 or 110)
+		local curDist = tonumber(dist) or (targetRoot.Position - myRoot.Position).Magnitude
+		if curDist > skillMaxRange then
+			return false
+		end
+
+		local now = os.clock()
+		if now - (ctx.lastGunSkillTime or 0) < 0.45 then
+			return false
+		end
+		ctx.gunSkillLocalCD = ctx.gunSkillLocalCD or {}
+
+		-- หันหน้าล็อกเข้าหาเป้าหมายก่อนยิงสกิล และตรวจมุมล็อก (Dot >= 0.90)
+		local myPos = myRoot.Position
+		local tPos = targetRoot.Position
+		local flatTo = Vector3.new(tPos.X - myPos.X, 0, tPos.Z - myPos.Z)
+		if flatTo.Magnitude > 0.25 then
+			myRoot.CFrame = CFrame.lookAt(myPos, Vector3.new(tPos.X, myPos.Y, tPos.Z))
+			local lookFlat = Vector3.new(myRoot.CFrame.LookVector.X, 0, myRoot.CFrame.LookVector.Z)
+			if lookFlat.Magnitude > 0.1 and lookFlat.Unit:Dot(flatTo.Unit) < 0.90 then
+				return false
+			end
+		end
+
+		local isTiger = (tool.Name == "Tiger DuoGun")
+		local canZ = (not isTiger) or (localPlayer:GetAttribute("TigerSkillZ") == true)
+		local canX = (not isTiger) or (localPlayer:GetAttribute("TigerSkillX") == true)
+
+		local fired = nil
+		if canZ
+			and now >= (ctx.gunSkillLocalCD.Z or 0)
+			and checkSkillCooldownReady(char, tool, "DuoGunsSkillReadyAt", false)
+		then
+			capGuard.call(mobileActions.Fire, "Skill", "Begin")
+			fired = "Z"
+		elseif canX
+			and now >= (ctx.gunSkillLocalCD.X or 0)
+			and checkSkillCooldownReady(char, tool, "DuoGunsSkillXReadyAt", false)
+		then
+			capGuard.call(mobileActions.Fire, "SkillX", "Begin")
+			fired = "X"
+		end
+
+		if fired then
+			ctx.lastGunSkillTime = now
+			ctx.gunSkillLocalCD[fired] = now + 1.5
+			return true
 		end
 		return false
 	end
@@ -3363,45 +3994,41 @@ end
 
 -- เลือกและถืออาวุธอัตโนมัติตามประเภทเป้าหมาย: Flying -> Gun (fallback Melee), Ground -> Melee (fallback Gun)
 -- หากระบุ forcedMode ("Melee" หรือ "Gun") จะบังคับใช้โหมดนั้นก่อน
-local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum, activeFlagFn, forcedMode)
+local function equipWeaponForTarget(humanoid, targetModel, targetRoot, targetHum, activeFlagFn, forcedMode, preferredGunType)
 	local flying = isFlyingTarget(targetModel, targetRoot, targetHum)
 	local isPreta = (targetModel ~= nil and string.find(string.lower(targetModel.Name), "preta", 1, true) ~= nil)
 	local wantGun = (forcedMode == "Gun") or isPreta or ((forcedMode ~= "Melee") and flying)
+	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+	local distToTarget = (myRoot and targetRoot and targetRoot.Parent) and (targetRoot.Position - myRoot.Position).Magnitude or 0
 	if wantGun then
-		local gunName = ensureSelectedGunWeapon()
-		local gunTool = gunName and findToolByName(gunName, false) or nil
+		local gunTool = gunCombat.selectGunForCombat(preferredGunType or "Selected", distToTarget, isPreta, flying)
 		if gunTool and gunCombat.isGun(gunTool) and gunCombat.hasAmmo(gunTool) then
 			local eqGun = equipToolAndWait(humanoid, gunTool, activeFlagFn)
 			if eqGun then
 				return eqGun, "gun", flying
 			end
 		end
-		-- ผีเปรตใช้ปืนยิงอย่างเดียว ห้ามถือมีดวิ่งเข้าไปบวก
+		-- ผีเปรตใช้ปืนไรเฟิลยิงอย่างเดียว ห้ามถือมีดวิ่งเข้าไปบวก
 		if isPreta then
-			return nil, (gunTool and "out_of_ammo" or "no_gun"), flying
+			return nil, "no_gun", flying
 		end
 		-- Fallback: ไม่มีปืนหรือกระสุนหมด -> ลองถืออาวุธประชิด
 		local meleeTool = equipSelectedMeleeWeapon(humanoid, activeFlagFn)
 		if meleeTool then
 			return meleeTool, "melee", flying
 		end
-		return nil, (gunTool and "out_of_ammo" or "no_gun"), flying
+		return nil, "out_of_ammo", flying
 	else
 		local meleeTool = equipSelectedMeleeWeapon(humanoid, activeFlagFn)
 		if meleeTool then
 			return meleeTool, "melee", flying
 		end
 		-- Fallback: ไม่มีอาวุธประชิด -> ใช้ปืนแทน
-		local gunName = ensureSelectedGunWeapon()
-		local gunTool = gunName and findToolByName(gunName, false) or nil
-		if gunTool and gunCombat.isGun(gunTool) then
-			if gunCombat.hasAmmo(gunTool) then
-				local eqGun = equipToolAndWait(humanoid, gunTool, activeFlagFn)
-				if eqGun then
-					return eqGun, "gun", flying
-				end
-			else
-				return nil, "out_of_ammo", flying
+		local gunTool = gunCombat.selectGunForCombat(preferredGunType or "Selected", distToTarget, isPreta, flying)
+		if gunTool and gunCombat.isGun(gunTool) and gunCombat.hasAmmo(gunTool) then
+			local eqGun = equipToolAndWait(humanoid, gunTool, activeFlagFn)
+			if eqGun then
+				return eqGun, "gun", flying
 			end
 		end
 		return nil, "no_weapon", flying
@@ -3566,7 +4193,7 @@ local function startAutoFarmAnimalsLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or sleepSystem.isBusy then
+			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or sleepSystem.isBusy or forestNpcSystem.isBusy then
 				farmBusy.animal = false
 				task.wait(0.08)
 				continue
@@ -3643,7 +4270,7 @@ local function startAutoFarmAnimalsLoop()
 					continue
 				end
 
-				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or sleepSystem.isBusy then
+				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or sleepSystem.isBusy or forestNpcSystem.isBusy then
 					farmBusy.animal = false
 					lastProgressTime = os.clock()
 					task.wait(0.08)
@@ -3868,7 +4495,7 @@ local function startAutoFarmMonstersLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or sleepSystem.isBusy then
+			if killAuraEngaged or bossFarmEngaged or farmBusy.bandit or sleepSystem.isBusy or forestNpcSystem.isBusy then
 				farmBusy.monster = false
 				task.wait(0.08)
 				continue
@@ -3925,7 +4552,9 @@ local function startAutoFarmMonstersLoop()
 			while isRunning
 				and state.autoFarmMonsters
 				and not bossFarmEngaged
+				and not farmBusy.bandit
 				and not sleepSystem.isBusy
+				and not forestNpcSystem.isBusy
 				and monster.Parent
 				and mHum.Parent
 				and mHum.Health > 0
@@ -3949,7 +4578,14 @@ local function startAutoFarmMonstersLoop()
 
 				local curFlying = isFlyingTarget(monster, mRoot, mHum)
 				local needMonsterMode = gunCombat.needsModeSwitch(tool, state.monsterWeaponMode, false)
-				if tool.Parent ~= char or curFlying ~= prevFlying or needMonsterMode or gunCombat.needsWeaponSwitch(tool) then
+				local needRangeGun = false
+				if gunCombat.isGun(tool) then
+					local idealGun = gunCombat.selectGunForCombat("Selected", (mRoot.Position - myRoot.Position).Magnitude, false, curFlying)
+					if idealGun and idealGun ~= tool then
+						needRangeGun = true
+					end
+				end
+				if tool.Parent ~= char or curFlying ~= prevFlying or needMonsterMode or needRangeGun or gunCombat.needsWeaponSwitch(tool) then
 					local nextTool, nextMode
 					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, monster, mRoot, mHum, function() return state.autoFarmMonsters end, state.monsterWeaponMode)
 					if not nextTool then
@@ -3969,20 +4605,24 @@ local function startAutoFarmMonstersLoop()
 				lastSampleTime = now
 
 				if gunCombat.isGun(tool) then
-					if now - lastNearestCheck >= 0.35 then
+					-- กฎยิงตัวใกล้ก่อน: เช็กทุก 0.2 วิ ถ้ามีมอนตัวอื่นใกล้กว่า (>= 2.5m) หรือพุ่งเข้ามาใกล้ (<= 18m) ให้สลับมายิงตัวใกล้ทันที
+					if now - lastNearestCheck >= 0.20 then
 						lastNearestCheck = now
-						local nearMonster, _, nearRoot = getNearestAliveMonster(myRoot.Position, skipUntilMap)
+						local nearMonster, _, nearRoot = getNearestAliveMonster(myRoot.Position, skipUntilMap, true)
 						if nearMonster and nearMonster ~= monster and nearRoot then
 							local curDist = (mPos - myRoot.Position).Magnitude
 							local newDist = (nearRoot.Position - myRoot.Position).Magnitude
-							if newDist < curDist - 6 then
+							if newDist < (curDist - 2.5) or (newDist <= 18 and curDist > 22) then
 								break
 							end
 						end
 					end
 
-					local gunRes, gDist = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, monster, mRoot, true, monster.Name)
-					if gunRes == "out_of_ammo" then
+					local gunRes, gDist, _, _, gunLOS = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, monster, mRoot, true, monster.Name, mHum)
+					if gunRes == "missed_skip" then
+						skipUntilMap[monster] = now + 12
+						break
+					elseif gunRes == "out_of_ammo" then
 						local fallbackMelee = equipSelectedMeleeWeapon(myHum, function() return state.autoFarmMonsters end)
 						if fallbackMelee then
 							tool = fallbackMelee
@@ -3991,12 +4631,16 @@ local function startAutoFarmMonstersLoop()
 							break
 						end
 					else
+						-- สกิลของปืน: ไม่ต้องรอโดนรุม คูลดาวน์เสร็จ + ล็อกโดนระยะ + LOS โล่ง -> กดใช้ทันที!
+						if state.monsterUseSkill then
+							skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, monster, mRoot, gDist, gunLOS, true)
+						end
 						local dCheck = gDist or (mPos - myRoot.Position).Magnitude
 						if mHum.Health < lastHp or dCheck < lastDist - 1.5 then
 							lastHp = mHum.Health
 							lastDist = dCheck
 							lastProgressTime = now
-						elseif now - lastProgressTime > 16 then
+						elseif now - lastProgressTime > 12 then
 							skipUntilMap[monster] = now + 12
 							break
 						end
@@ -4047,34 +4691,269 @@ local function startAutoFarmMonstersLoop()
 end
 
 -- ==========================================
--- หมวด Pran: Auto Farm Bosses (Preta / Suea Saming -> Melee, Kahuk / Krasue -> Gun)
+-- หมวด Pran: Auto Farm Bosses (แยกตรรกะเฉพาะบอสแต่ละตัวและแต่ละเฟส) + Auto Bandits
 -- ==========================================
-local function getNearestAliveBoss(myPos, skipUntilMap)
-	local now = os.clock()
-	local ghostsFolder = workspace:FindFirstChild("Ghosts")
-	local bestModel, bestHum, bestRoot = nil, nil, nil
-	local bestDist = math.huge
+function gunCombat.isKahukClone(model, hum)
+	if not model then return false end
+	local ln = string.lower(model.Name or "")
+	if not string.find(ln, "kahuk", 1, true) then
+		return false
+	end
+	if model:GetAttribute("IsClone") == true
+		or model:GetAttribute("Clone") == true
+		or model:GetAttribute("Fake") == true
+		or model:GetAttribute("Illusion") == true
+		or model:GetAttribute("Decoy") == true
+		or string.find(ln, "clone", 1, true)
+		or string.find(ln, "fake", 1, true)
+		or string.find(ln, "illusion", 1, true)
+		or string.find(ln, "decoy", 1, true)
+	then
+		return true
+	end
+	local root = getModelRoot(model)
+	if root and root:IsA("BasePart") and root.Transparency >= 0.45 then
+		return true
+	end
+	-- ถ้ามีกระหังหลายตัวพร้อมกันในแมพ ตัวที่มี MaxHealth ต่ำกว่าตัวสูงสุดอย่างชัดเจนคือร่างแยก
+	local maxKahukHp = 0
+	forEachAliveMonster(function(m, h)
+		if m and h and string.find(string.lower(m.Name or ""), "kahuk", 1, true) then
+			if h.MaxHealth > maxKahukHp then
+				maxKahukHp = h.MaxHealth
+			end
+		end
+		return true
+	end)
+	if hum and maxKahukHp > 0 and hum.MaxHealth < (maxKahukHp * 0.75) then
+		return true
+	end
+	return false
+end
 
-	forEachAliveMonster(function(model, hum)
-		if isBossMonster(model, hum, ghostsFolder) then
-			local skipUntil = skipUntilMap and skipUntilMap[model]
-			if not skipUntil or now >= skipUntil then
-				local root = getModelRoot(model)
-				if root then
-					local dist = (root.Position - myPos).Magnitude
-					if dist < bestDist then
-						bestDist = dist
-						bestModel = model
-						bestHum = hum
-						bestRoot = root
-					end
+function gunCombat.isSamingFake(model, hum)
+	if not model then return false end
+	local ln = string.lower(model.Name or "")
+	if not (string.find(ln, "saming", 1, true) or string.find(ln, "sueasaming", 1, true) or string.find(ln, "disguise", 1, true)) then
+		return false
+	end
+	if model:GetAttribute("IsClone") == true
+		or model:GetAttribute("Clone") == true
+		or model:GetAttribute("Fake") == true
+		or model:GetAttribute("Disguise") == true
+		or model:GetAttribute("IsDisguise") == true
+		or model:GetAttribute("Decoy") == true
+		or model:GetAttribute("Illusion") == true
+		or string.find(ln, "fake", 1, true)
+		or string.find(ln, "clone", 1, true)
+		or string.find(ln, "disguise", 1, true)
+		or string.find(ln, "decoy", 1, true)
+	then
+		return true
+	end
+	-- ถ้ามีเสือสมิงหลายตัวพร้อมกัน ตัวที่ MaxHealth ต่ำกว่าตัวหลักคือร่างปลอม
+	local maxSamingHp = 0
+	forEachAliveMonster(function(m, h)
+		if m and h then
+			local mn = string.lower(m.Name or "")
+			if string.find(mn, "saming", 1, true) or string.find(mn, "sueasaming", 1, true) then
+				if h.MaxHealth > maxSamingHp then
+					maxSamingHp = h.MaxHealth
 				end
 			end
 		end
 		return true
 	end)
+	if hum and maxSamingHp > 0 and hum.MaxHealth < (maxSamingHp * 0.75) then
+		return true
+	end
+	return false
+end
 
+local function getNearestAliveBoss(myPos, skipUntilMap)
+	local now = os.clock()
+	local ghostsFolder = workspace:FindFirstChild("Ghosts")
+	local fakeModel, fakeHum, fakeRoot, fakeDist = nil, nil, nil, math.huge
+	local bestModel, bestHum, bestRoot, bestDist = nil, nil, nil, math.huge
+
+	forEachAliveMonster(function(model, hum)
+		local skipUntil = skipUntilMap and skipUntilMap[model]
+		if skipUntil and now < skipUntil then
+			return true
+		end
+		local root = getModelRoot(model)
+		if not root then
+			return true
+		end
+		local dist = (root.Position - myPos).Magnitude
+
+		-- 1) ร่างปลอม/แปลงร่างของเสือสมิง -> จัดการก่อนจากระยะปลอดภัย
+		if gunCombat.isSamingFake(model, hum) then
+			if dist < fakeDist then
+				fakeDist = dist
+				fakeModel, fakeHum, fakeRoot = model, hum, root
+			end
+			return true
+		end
+
+		if isBossMonster(model, hum, ghostsFolder) then
+			-- 2) กระหังร่างแยก -> ข้าม ยิงเฉพาะตัวจริงเท่านั้น!
+			if gunCombat.isKahukClone(model, hum) then
+				return true
+			end
+			if dist < bestDist then
+				bestDist = dist
+				bestModel, bestHum, bestRoot = model, hum, root
+			end
+		end
+		return true
+	end)
+
+	if fakeModel then
+		return fakeModel, fakeHum, fakeRoot
+	end
 	return bestModel, bestHum, bestRoot
+end
+
+-- ลูป Auto ฆ่าโจรป่า (Auto Bandits): ใช้ปืนพกคู่เป็นหลัก (ไกลเกินระยะสลับไรเฟิล) + กดสกิล + รักษาระยะ & แดชหลบ
+local function startAutoFarmBanditsLoop()
+	local skipUntilMap = {}
+
+	local function getNearestBandit(myPos)
+		local now = os.clock()
+		local folder = workspace:FindFirstChild("Bandits")
+		if not folder then return nil, nil, nil end
+		local bestM, bestH, bestR, bestD = nil, nil, nil, math.huge
+		for _, desc in ipairs(folder:GetDescendants()) do
+			if desc:IsA("Humanoid") and desc.Health > 0 then
+				local m = desc.Parent
+				if m and m:IsA("Model") then
+					local su = skipUntilMap[m]
+					if not su or now >= su then
+						local r = getModelRoot(m)
+						if r then
+							local d = (r.Position - myPos).Magnitude
+							if d < bestD then
+								bestD = d
+								bestM, bestH, bestR = m, desc, r
+							end
+						end
+					end
+				end
+			end
+		end
+		return bestM, bestH, bestR
+	end
+
+	task.spawn(function()
+		while isRunning do
+			if currentZone ~= "Pran" or not state.autoFarmBandits or soloGuard.paused then
+				farmBusy.bandit = false
+				task.wait(currentZone ~= "Pran" and 1 or 0.2)
+				continue
+			end
+
+			if killAuraEngaged or bossFarmEngaged or sleepSystem.isBusy or forestNpcSystem.isBusy or autoEatEngaged then
+				farmBusy.bandit = false
+				task.wait(0.08)
+				continue
+			end
+
+			local char = localPlayer.Character
+			local myHum = char and char:FindFirstChildOfClass("Humanoid")
+			local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+			if not myHum or myHum.Health <= 0 or not myRoot or isCharacterPossessed() then
+				farmBusy.bandit = false
+				setGameSprinting(false)
+				task.wait(0.25)
+				continue
+			end
+
+			local bandit, bHum, bRoot = getNearestBandit(myRoot.Position)
+			if not bandit then
+				farmBusy.bandit = false
+				table.clear(skipUntilMap)
+				task.wait(0.45)
+				continue
+			end
+			farmBusy.bandit = true
+
+			local tool = equipWeaponForTarget(myHum, bandit, bRoot, bHum, function() return state.autoFarmBandits end, "Gun", "DuoGun")
+			if not tool then
+				if setPranStatus then setPranStatus("Bandits: Need Gun/Ammo!", Color3.fromRGB(255, 140, 120)) end
+				stopAutoFarmMovement()
+				task.wait(0.5)
+				continue
+			end
+
+			suspendShiftLockForFarm()
+			local ctx = {}
+			local lastHp = bHum.Health
+			local lastMyHp = myHum.Health
+			local lastProgress = os.clock()
+
+			while isRunning
+				and state.autoFarmBandits
+				and not killAuraEngaged
+				and not bossFarmEngaged
+				and not sleepSystem.isBusy
+				and not forestNpcSystem.isBusy
+				and bandit.Parent
+				and bHum.Parent
+				and bHum.Health > 0
+				and bRoot.Parent
+				and myHum.Parent
+				and myHum.Health > 0
+				and myRoot.Parent
+			do
+				if isCharacterPossessed() or autoEatEngaged then
+					task.wait(0.1)
+					continue
+				end
+
+				local now = os.clock()
+				local distNow = (bRoot.Position - myRoot.Position).Magnitude
+				local idealGun = gunCombat.selectGunForCombat("DuoGun", distNow, false, false)
+				if tool.Parent ~= char or (idealGun and idealGun ~= tool) then
+					local nextTool = equipWeaponForTarget(myHum, bandit, bRoot, bHum, function() return state.autoFarmBandits end, "Gun", "DuoGun")
+					if not nextTool then break end
+					tool = nextTool
+				end
+
+				-- แดชหลบเมื่อโดนโจรยิง/เลือดลด หรือโจรเข้าประชิด (< 18m)
+				if myHum.Health < lastMyHp or distNow < 18 then
+					local flatAway = Vector3.new(myRoot.Position.X - bRoot.Position.X, 0, myRoot.Position.Z - bRoot.Position.Z)
+					local side = (flatAway.Magnitude > 0.1) and Vector3.new(-flatAway.Z, 0, flatAway.X).Unit or myRoot.CFrame.RightVector
+					local dashDir = ((flatAway.Magnitude > 0.1 and flatAway.Unit or Vector3.zero) * 0.7 + side * (((math.floor(now) % 2) == 0) and 0.7 or -0.7))
+					gunCombat.tryDash(ctx, char, myHum, myRoot, dashDir, 1.6)
+				end
+				lastMyHp = myHum.Health
+
+				if gunCombat.isGun(tool) then
+					local gunRes, gDist, _, _, gunLOS = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, bandit, bRoot, true, "Bandit", bHum)
+					if gunRes == "missed_skip" then
+						skipUntilMap[bandit] = now + 10
+						break
+					elseif gunRes == "out_of_ammo" then
+						break
+					end
+					-- กดสกิลอาวุธปืนขณะสู้โจรป่า (เช็กระยะ + LOS + ล็อกเป้า)
+					skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, bandit, bRoot, gDist, gunLOS, true)
+				end
+
+				if bHum.Health < lastHp then
+					lastHp = bHum.Health
+					lastProgress = now
+				elseif (now - lastProgress) > 12 then
+					skipUntilMap[bandit] = now + 10
+					break
+				end
+				task.wait(0.05)
+			end
+
+			task.wait(0.1)
+		end
+	end)
 end
 
 local function startAutoFarmBossesLoop()
@@ -4104,7 +4983,8 @@ local function startAutoFarmBossesLoop()
 				continue
 			end
 
-			if killAuraEngaged or sleepSystem.isBusy then
+			-- Auto Boss (ลำดับ #3): อยู่เหนือ Treehouse & Sleep (#4)
+			if killAuraEngaged then
 				bossFarmEngaged = false
 				task.wait(0.08)
 				continue
@@ -4119,8 +4999,10 @@ local function startAutoFarmBossesLoop()
 			if not boss then
 				bossFarmEngaged = false
 				local otherFarmRunning = state.autoFarmMonsters
+					or state.autoFarmBandits
 					or state.autoFarmAnimals
 					or state.autoDigChests
+					or state.autoOpenChests
 					or state.autoChopWood
 					or state.autoMineOre
 					or sleepSystem.isBusy
@@ -4134,12 +5016,34 @@ local function startAutoFarmBossesLoop()
 			end
 			bossFarmEngaged = true
 
-			local initBossMode = (state.monsterWeaponMode == "Gun" or state.monsterWeaponMode == "Melee") and state.monsterWeaponMode or nil
-			local tool, equipMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, initBossMode)
+			local function getBossStrategy(bossModel, bossHum, bossRoot)
+				local ln = string.lower(bossModel.Name or "")
+				local isPretaB = string.find(ln, "preta", 1, true) ~= nil
+				local isFakeB = gunCombat.isSamingFake(bossModel, bossHum)
+				local isFlyB = isFlyingTarget(bossModel, bossRoot, bossHum)
+				local sPhase = gunCombat.getSamingPhase(bossModel)
+				if isPretaB then
+					return "Gun", "Rifle", "Preta"
+				elseif isFakeB then
+					return "Gun", "Rifle", "SamingFake"
+				elseif isFlyB then
+					return "Gun", "DuoGun", "FlyBoss"
+				elseif sPhase == 1 then
+					return "Melee", nil, "SamingP1"
+				elseif sPhase == 2 then
+					return "Gun", "DuoGun", "SamingP2"
+				elseif sPhase >= 3 then
+					return "Gun", "Pistol", "SamingP3"
+				end
+				return "Gun", "DuoGun", "Boss"
+			end
+
+			local initMode, initGunPref = getBossStrategy(boss, bHum, bRoot)
+			local tool, equipMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, initMode, initGunPref)
 			if not tool then
 				if setPranStatus then
 					local msg = (equipMode == "out_of_ammo") and "Boss: Out of ammo!"
-						or (equipMode == "no_gun") and ("Boss: " .. boss.Name .. " (Need Gun!)")
+						or (equipMode == "no_gun") and ("Boss: " .. boss.Name .. " (Need Rifle/Gun!)")
 						or "Boss: No combat weapon!"
 					setPranStatus(msg, Color3.fromRGB(255, 140, 120))
 				end
@@ -4151,6 +5055,7 @@ local function startAutoFarmBossesLoop()
 			suspendShiftLockForFarm()
 
 			local lastHp = bHum.Health
+			local lastMyHp = myHum.Health
 			local lastProgressTime = os.clock()
 			local lastDist = (bRoot.Position - myRoot.Position).Magnitude
 			local lastActivateTime = 0
@@ -4164,7 +5069,6 @@ local function startAutoFarmBossesLoop()
 
 			while isRunning
 				and state.autoFarmBosses
-				and not sleepSystem.isBusy
 				and boss.Parent
 				and bHum.Parent
 				and bHum.Health > 0
@@ -4186,34 +5090,30 @@ local function startAutoFarmBossesLoop()
 					continue
 				end
 
-				local curFlying = isFlyingTarget(boss, bRoot, bHum)
-				local isPretaBoss = (string.find(string.lower(boss.Name), "preta", 1, true) ~= nil)
-				local samingPhase = gunCombat.getSamingPhase(boss)
-				local curDistToBoss = (bRoot.Position - myRoot.Position).Magnitude
-				local forcedBossMode = nil
-				local wantSwitchForSaming = false
-				if state.monsterWeaponMode == "Gun" or state.monsterWeaponMode == "Melee" then
-					forcedBossMode = state.monsterWeaponMode
-					wantSwitchForSaming = gunCombat.needsModeSwitch(tool, state.monsterWeaponMode, isPretaBoss)
-				elseif samingPhase == 1 then
-					forcedBossMode = "Melee"
-					wantSwitchForSaming = gunCombat.isGun(tool)
-				elseif samingPhase >= 2 then
-					-- เสือสมิง เฟส 2-3: วาร์ปหนีไกล (> 22m) -> ใช้ปืนยิงตามทันที, เข้าประชิด/ยืนเหนื่อย (<= 15m) -> สลับมีดตีเต็มแรงไม่ติดหลบกระสุน 35-40%
-					if curDistToBoss > 22 and not gunCombat.isGun(tool) then
-						forcedBossMode = "Gun"
-						wantSwitchForSaming = true
-					elseif curDistToBoss <= 15 and gunCombat.isGun(tool) then
-						forcedBossMode = "Melee"
-						wantSwitchForSaming = true
-					elseif tool.Parent ~= char then
-						forcedBossMode = (curDistToBoss > 18) and "Gun" or "Melee"
+				-- ถ้าร่างปลอมของเสือสมิงโผล่ระหว่างสู้ตัวหลัก ให้เบรกไปยิงร่างปลอมก่อนทันที!
+				if not gunCombat.isSamingFake(boss, bHum) and gunCombat.getSamingPhase(boss) >= 1 then
+					local prioBoss, prioHum = getNearestAliveBoss(myRoot.Position, skipUntilMap)
+					if prioBoss and prioBoss ~= boss and gunCombat.isSamingFake(prioBoss, prioHum) then
+						break
 					end
 				end
 
-				if tool.Parent ~= char or curFlying ~= prevFlying or wantSwitchForSaming or gunCombat.needsWeaponSwitch(tool) then
+				local curFlying = isFlyingTarget(boss, bRoot, bHum)
+				local wantMode, wantGunPref, stratTag = getBossStrategy(boss, bHum, bRoot)
+				local curDistToBoss = (bRoot.Position - myRoot.Position).Magnitude
+				local needSwitch = false
+				if wantMode == "Gun" then
+					local idealGun = gunCombat.selectGunForCombat(wantGunPref or "Selected", curDistToBoss, stratTag == "Preta", curFlying)
+					if not gunCombat.isGun(tool) or (idealGun and idealGun ~= tool) then
+						needSwitch = true
+					end
+				elseif wantMode == "Melee" and gunCombat.isGun(tool) then
+					needSwitch = true
+				end
+
+				if tool.Parent ~= char or curFlying ~= prevFlying or needSwitch then
 					local nextTool, nextMode
-					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, forcedBossMode)
+					nextTool, nextMode, prevFlying = equipWeaponForTarget(myHum, boss, bRoot, bHum, function() return state.autoFarmBosses end, wantMode, wantGunPref)
 					if not nextTool then
 						if setPranStatus and nextMode == "out_of_ammo" then
 							setPranStatus("Boss: Out of ammo!", Color3.fromRGB(255, 140, 120))
@@ -4229,31 +5129,51 @@ local function startAutoFarmBossesLoop()
 				local vel = (bPos - lastTargetPos) / dt
 				lastTargetPos = bPos
 				lastSampleTime = now
-				local bossLabel = (samingPhase >= 1) and string.format("%s [P%d]", boss.Name, samingPhase) or boss.Name
+				local samingPhase = gunCombat.getSamingPhase(boss)
+				local bossLabel = (stratTag == "SamingFake") and (boss.Name .. " [FAKE]")
+					or ((samingPhase >= 1) and string.format("%s [P%d]", boss.Name, samingPhase) or boss.Name)
+
+				-- แดชหลบอัตโนมัติ: ผีเปรตเข้าใกล้ (< 44m) หรือ เสือสมิงพุ่งเข้าหา (ความเร็ว > 26 หรือเลือดลด)
+				local bossSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+				local needDashDodge = (stratTag == "Preta" and curDistToBoss < 44)
+					or (samingPhase >= 1 and ((bossSpeed > 26 and curDistToBoss < 26) or (samingPhase >= 2 and curDistToBoss < 20) or myHum.Health < lastMyHp))
+				if needDashDodge then
+					local away = Vector3.new(myRoot.Position.X - bPos.X, 0, myRoot.Position.Z - bPos.Z)
+					local side = (away.Magnitude > 0.1) and Vector3.new(-away.Z, 0, away.X).Unit or myRoot.CFrame.RightVector
+					local sign = ((math.floor(now) % 2) == 0) and 1 or -1
+					local dodgeDir = (stratTag == "Preta" and away.Magnitude > 0.1) and (away.Unit + side * (0.35 * sign)) or (side * sign)
+					gunCombat.tryDash(ctx, char, myHum, myRoot, dodgeDir, 1.5)
+				end
+				lastMyHp = myHum.Health
 
 				if gunCombat.isGun(tool) then
-					local gunRes, gDist = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, boss, bRoot, true, "Boss: " .. bossLabel)
-					if gunRes == "out_of_ammo" then
-						local isPretaBoss = (string.find(string.lower(boss.Name), "preta", 1, true) ~= nil)
-						local fallbackMelee = (not isPretaBoss) and equipSelectedMeleeWeapon(myHum, function() return state.autoFarmBosses end) or nil
+					local gunRes, gDist, _, _, gunLOS = gunCombat.stepGunCombat(ctx, char, myHum, myRoot, tool, boss, bRoot, true, "Boss: " .. bossLabel, bHum)
+					if gunRes == "missed_skip" then
+						skipUntilMap[boss] = now + 8
+						break
+					elseif gunRes == "out_of_ammo" then
+						local isPretaBoss = (stratTag == "Preta")
+						local fallbackMelee = (not isPretaBoss and not curFlying) and equipSelectedMeleeWeapon(myHum, function() return state.autoFarmBosses end) or nil
 						if fallbackMelee then
 							tool = fallbackMelee
 						else
-							if setPranStatus then setPranStatus(isPretaBoss and "Preta: Out of ammo! (Gun Only)" or "Boss: Out of ammo! (No melee)", Color3.fromRGB(255, 140, 120)) end
+							if setPranStatus then setPranStatus(isPretaBoss and "Preta: Out of ammo! (Rifle Only)" or "Boss: Out of ammo!", Color3.fromRGB(255, 140, 120)) end
 							break
 						end
 					else
+						-- บอสโหมดปืน (เช่น เสือสมิง เฟส 2-3 / กระหัง / กระสือ): กดสกิลปืนอัตโนมัติเมื่อคูลดาวน์เสร็จ + ล็อกโดนระยะ + LOS โล่ง
+						skillHelper.tryUseGunSkills(ctx, char, myRoot, tool, boss, bRoot, gDist, gunLOS, true)
 						local dCheck = gDist or (bPos - myRoot.Position).Magnitude
 						if setPranStatus and gunRes == "ok" then
 							setPranStatus(string.format("Boss: %s (%dm)", bossLabel, math.floor(dCheck)), Color3.fromRGB(255, 195, 75))
 						end
-						local skipLimit = (samingPhase >= 2) and 35 or 20
+						local skipLimit = (samingPhase >= 2) and 30 or 18
 						if bHum.Health < lastHp or dCheck < lastDist - 1.5 then
 							lastHp = bHum.Health
 							lastDist = dCheck
 							lastProgressTime = now
 						elseif now - lastProgressTime > skipLimit then
-							skipUntilMap[boss] = now + 10
+							skipUntilMap[boss] = now + 8
 							break
 						end
 					end
@@ -4264,21 +5184,20 @@ local function startAutoFarmBossesLoop()
 						setPranStatus(string.format("Boss: %s (%dm)", bossLabel, math.floor(dist)), Color3.fromRGB(255, 195, 75))
 					end
 
-					local skipLimit = (samingPhase >= 2) and 35 or 18
+					local skipLimit = (samingPhase >= 2) and 30 or 18
 					if bHum.Health < lastHp or dist < lastDist - 1.5 then
 						lastHp = bHum.Health
 						lastDist = dist
 						lastProgressTime = now
 					elseif now - lastProgressTime > skipLimit then
-						skipUntilMap[boss] = now + 10
+						skipUntilMap[boss] = now + 8
 						break
 					end
 
 					local canSwing = (dist <= 6.8) and (heightDiff <= 3.0) and (not stepAhead or dist <= 3.8)
 					if canSwing then
-						if state.monsterUseSkill and skillHelper.countNearbyGroundMonsters(myRoot.Position, 22) > 2 then
-							skillHelper.tryUseSkills(ctx, char, tool, true)
-						end
+						-- เสือสมิง เฟส 1: ใช้มีด + กดสกิลอาวุธอัตโนมัติ
+						skillHelper.tryUseSkills(ctx, char, tool, true)
 						if now - lastActivateTime >= 0.16 then
 							lastActivateTime = now
 							pcall(function()
@@ -4361,6 +5280,9 @@ local function startMonsterKillAuraLoop()
 			local myPos = myRoot.Position
 
 			forEachAliveMonster(function(model, hum)
+				if gunCombat.isKahukClone(model, hum) then
+					return true
+				end
 				local root = getModelRoot(model)
 				if root then
 					local d = (root.Position - myPos).Magnitude
@@ -4501,28 +5423,23 @@ local function startMonsterKillAuraLoop()
 
 				local isPreta = isPretaTarget(bestMonster)
 				local samingP = gunCombat.getSamingPhase(bestMonster)
+				local isFakeSam = gunCombat.isSamingFake(bestMonster, bestHum)
 				local kaForcedMode = nil
-				if forceFarGun or isPreta then
+				local kaGunPref = "Selected"
+				if forceFarGun or isPreta or isFakeSam then
 					kaForcedMode = "Gun"
+					kaGunPref = (isPreta or isFakeSam) and "Rifle" or "DuoGun"
 				elseif samingP == 1 then
 					kaForcedMode = "Melee"
 				elseif samingP >= 2 then
-					-- เสือสมิง เฟส 2-3: ใช้ Hysteresis 14m / 26m + คูลดาวน์สลับอาวุธ 1.5 วิ (กันสลับมีด-ปืนรัวๆ ตรงเส้น 20m)
-					if lastWeaponMode == "Gun" then
-						if bestDist <= 14 and (now - lastWeaponSwitchAt) >= 1.5 then
-							kaForcedMode = "Melee"
-						else
-							kaForcedMode = "Gun"
-						end
-					elseif lastWeaponMode == "Melee" then
-						if bestDist >= 26 and (now - lastWeaponSwitchAt) >= 1.5 then
-							kaForcedMode = "Gun"
-						else
-							kaForcedMode = "Melee"
-						end
-					else
-						kaForcedMode = (bestDist > 20) and "Gun" or "Melee"
-					end
+					kaForcedMode = "Gun"
+					kaGunPref = "DuoGun"
+				elseif state.autoFarmMonsters and state.monsterWeaponMode == "Gun" then
+					-- เปิด Auto Farm Monsters โหมดปืนคู่กับ Kill Aura -> ใช้อาวุธปืนสอดคล้องกัน ไม่สลับถือมีดไปมารัวๆ
+					kaForcedMode = "Gun"
+				elseif state.autoFarmBandits then
+					kaForcedMode = "Gun"
+					kaGunPref = "DuoGun"
 				end
 
 				local tool, equipMode = equipWeaponForTarget(
@@ -4531,7 +5448,8 @@ local function startMonsterKillAuraLoop()
 					bestRoot,
 					bestHum,
 					function() return state.killAura end,
-					kaForcedMode
+					kaForcedMode,
+					kaGunPref
 				)
 
 				if tool then
@@ -4544,7 +5462,15 @@ local function startMonsterKillAuraLoop()
 
 				if tool and gunCombat.isGun(tool) then
 					if tool.Parent == char and bestMonster.Parent and bestRoot.Parent and myRoot.Parent then
-						gunCombat.stepGunCombat(kaCtx, char, myHum, myRoot, tool, bestMonster, bestRoot, true, bestMonster.Name)
+						local kaGunRes, kaDist, _, _, kaLOS = gunCombat.stepGunCombat(kaCtx, char, myHum, myRoot, tool, bestMonster, bestRoot, true, bestMonster.Name, bestHum)
+						if kaGunRes == "missed_skip" then
+							lockedTarget, lockedTargetHum, lockedTargetRoot = nil, nil, nil
+							if lockedFlying == bestMonster then
+								lockedFlying, lockedFlyingHum, lockedFlyingRoot = nil, nil, nil
+							end
+						elseif state.autoSkill then
+							skillHelper.tryUseGunSkills(kaCtx, char, myRoot, tool, bestMonster, bestRoot, kaDist, kaLOS, false)
+						end
 					end
 					task.wait(0.05)
 					continue
@@ -4742,16 +5668,17 @@ local function isDigOrChestPrompt(prompt)
 	end
 	local parentName = prompt.Parent and string.lower(prompt.Parent.Name) or ""
 	local text = string.lower(prompt.Name .. " " .. tostring(prompt.ActionText) .. " " .. tostring(prompt.ObjectText) .. " " .. parentName)
-	local isOpenChest = string.find(text, "open chest")
-		or string.find(text, "unlock")
-		or string.find(text, "เปิดกล่อง")
-	local isDig = (prompt.Name == "DigPrompt") or string.find(text, "dig") or string.find(text, "ขุด")
+	local isOpenChest = (string.find(text, "open chest", 1, true) ~= nil)
+		or (string.find(text, "unlock", 1, true) ~= nil)
+		or (string.find(text, "เปิดกล่อง", 1, true) ~= nil)
+		or (string.find(text, "เปิดหีบ", 1, true) ~= nil)
+	local isDig = (prompt.Name == "DigPrompt") or (string.find(text, "dig", 1, true) ~= nil) or (string.find(text, "ขุด", 1, true) ~= nil)
 	local digFolder = workspace:FindFirstChild("DigSites")
 	local localDigFolder = workspace:FindFirstChild("LocalDigSites")
 	if (digFolder and prompt:IsDescendantOf(digFolder)) or (localDigFolder and prompt:IsDescendantOf(localDigFolder)) then
 		isDig = true
 	end
-	return (isDig or isOpenChest), (isOpenChest == true)
+	return (isDig or isOpenChest), isOpenChest
 end
 
 local function findPromptInTarget(targetKey, sitePos, allowDisabled)
@@ -4821,7 +5748,7 @@ local function findPromptInTarget(targetKey, sitePos, allowDisabled)
 	return nil
 end
 
-local function findNearestDigTarget(myPos, skipUntilMap)
+local function findNearestDigTarget(myPos, skipUntilMap, filterMode)
 	local now = os.clock()
 	local bestTarget, bestPrompt, bestPos = nil, nil, nil
 	local bestDist = math.huge
@@ -4833,22 +5760,34 @@ local function findNearestDigTarget(myPos, skipUntilMap)
 		for _, desc in ipairs(container:GetDescendants()) do
 			local valid, isOpenChest = isDigOrChestPrompt(desc)
 			if valid then
+				if filterMode == "dig" and isOpenChest then
+					continue
+				end
+				if filterMode == "chest" and not isOpenChest then
+					continue
+				end
 				local targetKey = desc:FindFirstAncestorOfClass("Model") or desc
 				local skipUntil = skipUntilMap[targetKey]
 				if not skipUntil or now >= skipUntil then
-					-- ถ้าเป็นจุดที่ขุดครบแล้วรอเปิด ("Open chest (Tier X key)") ให้เช็คก่อนว่ามีกุญแจ Tier นั้นไหม
 					local tier = getPromptChestTier(desc, targetKey)
-					if not (isOpenChest and tier and getKeyCountForTier(tier) <= 0) then
-						local pos = getPromptWorldPos(desc)
-						if pos then
-							local dist = (pos - myPos).Magnitude
-							local weightedDist = (isOpenChest and dist < 35) and (dist * 0.1) or dist
-							if weightedDist < bestDist then
-								bestDist = weightedDist
-								bestTarget = targetKey
-								bestPrompt = desc
-								bestPos = pos
-							end
+					if isOpenChest then
+						-- กรอง Tier กล่องที่ผู้ใช้เลือก (T1 / T2 / T3) + เช็กกุญแจ
+						if tier and state.chestTierFilter and state.chestTierFilter[tier] == false then
+							continue
+						end
+						if tier and getKeyCountForTier(tier) <= 0 then
+							continue
+						end
+					end
+					local pos = getPromptWorldPos(desc)
+					if pos then
+						local dist = (pos - myPos).Magnitude
+						local weightedDist = (isOpenChest and dist < 35) and (dist * 0.1) or dist
+						if weightedDist < bestDist then
+							bestDist = weightedDist
+							bestTarget = targetKey
+							bestPrompt = desc
+							bestPos = pos
 						end
 					end
 				end
@@ -4900,7 +5839,7 @@ local function triggerPromptSafely(prompt)
 	if started then
 		local t0 = os.clock()
 		local waitDur = hold + 0.18
-		while isRunning and state.autoDigChests and not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.animal and not sleepSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() and prompt.Parent and prompt.Enabled and (os.clock() - t0) < waitDur do
+		while isRunning and (state.autoDigChests or state.autoOpenChests) and not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.bandit and not farmBusy.animal and not sleepSystem.isBusy and not forestNpcSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() and prompt.Parent and prompt.Enabled and (os.clock() - t0) < waitDur do
 			task.wait(0.05)
 		end
 		pcall(function()
@@ -4921,8 +5860,8 @@ local function waitUntilDigStageReady(targetKey, sitePos, prevActionText, timeou
 	local sawDisabled = false
 	local goneSince = nil
 
-	while isRunning and state.autoDigChests and (os.clock() - t0) < timeoutSec do
-		if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or sleepSystem.isBusy then
+	while isRunning and (state.autoDigChests or state.autoOpenChests) and (os.clock() - t0) < timeoutSec do
+		if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or sleepSystem.isBusy or forestNpcSystem.isBusy then
 			return nil, "killaura"
 		end
 		if autoEatEngaged then
@@ -4987,9 +5926,26 @@ local function startAutoDigChestsLoop()
 	local skipUntilMap = {}
 	local activeDigTarget, activeDigPos = nil, nil
 
+	local function getTimeAllowedModes()
+		local isDayNow = true
+		if type(farmBusy.getIsDay) == "function" then
+			local okD, resD = pcall(farmBusy.getIsDay)
+			if okD and type(resD) == "boolean" then
+				isDayNow = resD
+			end
+		else
+			local LightingSvc = game:GetService("Lighting")
+			local hour = tonumber(LightingSvc.ClockTime) or 12
+			isDayNow = (hour >= 6 and hour < 18)
+		end
+		local canDig = (state.autoDigChests == true) and (state.digTimeMode ~= "Day" or isDayNow)
+		local canChest = (state.autoOpenChests == true) and (state.chestTimeMode ~= "Night" or not isDayNow)
+		return canDig, canChest, isDayNow
+	end
+
 	task.spawn(function()
 		while isRunning do
-			if currentZone ~= "Pran" or not state.autoDigChests or soloGuard.paused then
+			if currentZone ~= "Pran" or (not state.autoDigChests and not state.autoOpenChests) or soloGuard.paused then
 				farmBusy.dig = false
 				activeDigTarget = nil
 				activeDigPos = nil
@@ -4997,7 +5953,24 @@ local function startAutoDigChestsLoop()
 				continue
 			end
 
-			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or sleepSystem.isBusy then
+			local canDigNow, canChestNow = getTimeAllowedModes()
+			if not canDigNow and not canChestNow then
+				farmBusy.dig = false
+				activeDigTarget = nil
+				activeDigPos = nil
+				if not killAuraEngaged and not bossFarmEngaged and not farmBusy.monster and not farmBusy.bandit and not farmBusy.animal and not sleepSystem.isBusy and not forestNpcSystem.isBusy then
+					if setPranStatus then
+						local waitMsg = (state.autoDigChests and state.digTimeMode == "Day") and "Dig: Waiting for Day..."
+							or "Chest: Waiting for Night..."
+						setPranStatus(waitMsg, Color3.fromRGB(175, 195, 225))
+					end
+					stopAutoFarmMovement()
+				end
+				task.wait(0.6)
+				continue
+			end
+
+			if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or sleepSystem.isBusy or forestNpcSystem.isBusy then
 				farmBusy.dig = false
 				task.wait(0.08)
 				continue
@@ -5018,20 +5991,11 @@ local function startAutoDigChestsLoop()
 				continue
 			end
 
-			local shovel = findToolByName("Shovel", false)
-			if not shovel then
-				if setPranStatus then
-					setPranStatus("Need Shovel!", Color3.fromRGB(255, 130, 120))
-				end
-				stopAutoFarmMovement()
-				task.wait(0.6)
-				continue
-			end
-
 			local targetKey, prompt, targetPos = nil, nil, nil
+			local curTaskIsChest = false
 
-			-- หากเคยเริ่มขุดกล่องค้างไว้แล้วโดนขัดจังหวะ (Kill Aura / โดนตีล้ม / กระเด็น / โดนสิง) ให้กลับไปขุดกล่องเดิมให้จบก่อน!
-			if activeDigTarget or activeDigPos then
+			-- หากเคยเริ่มขุดหลุมค้างไว้แล้วโดนขัดจังหวะ (เฉพาะตอนที่โหมดขุดหลุมยังทำงานได้อยู่)
+			if canDigNow and (activeDigTarget or activeDigPos) then
 				local resumePrompt = findPromptInTarget(activeDigTarget, activeDigPos, false)
 				if not resumePrompt then
 					local pendingPrompt = findPromptInTarget(activeDigTarget, activeDigPos, true)
@@ -5048,10 +6012,17 @@ local function startAutoDigChestsLoop()
 				end
 
 				if resumePrompt and resumePrompt.Parent and resumePrompt.Enabled then
-					targetKey = activeDigTarget
-					prompt = resumePrompt
-					targetPos = getPromptWorldPos(resumePrompt) or activeDigPos
-					activeDigPos = targetPos
+					local _, resumeIsOpen = isDigOrChestPrompt(resumePrompt)
+					if not resumeIsOpen then
+						targetKey = activeDigTarget
+						prompt = resumePrompt
+						targetPos = getPromptWorldPos(resumePrompt) or activeDigPos
+						activeDigPos = targetPos
+						curTaskIsChest = false
+					else
+						activeDigTarget = nil
+						activeDigPos = nil
+					end
 				elseif not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged then
 					activeDigTarget = nil
 					activeDigPos = nil
@@ -5059,15 +6030,38 @@ local function startAutoDigChestsLoop()
 					task.wait(0.08)
 					continue
 				end
+			else
+				activeDigTarget = nil
+				activeDigPos = nil
 			end
 
 			if not prompt or not targetPos then
-				targetKey, prompt, targetPos = findNearestDigTarget(myRoot.Position, skipUntilMap)
+				-- ถ้าเปิด Auto เปิดกล่อง และถึงช่วงเวลา -> หากล่องตาม Tier ที่เลือกก่อน
+				if canChestNow then
+					local ck, cp, cpos = findNearestDigTarget(myRoot.Position, skipUntilMap, "chest")
+					if cp and cpos then
+						targetKey, prompt, targetPos = ck, cp, cpos
+						curTaskIsChest = true
+					end
+				end
+				-- ถ้าไม่เจอกล่อง (หรือไม่ได้เปิดโหมดเปิดกล่อง) และโหมดขุดหลุมทำงานอยู่ -> หาหลุมขุด
+				if (not prompt or not targetPos) and canDigNow then
+					local dk, dp, dpos = findNearestDigTarget(myRoot.Position, skipUntilMap, "dig")
+					if dp and dpos then
+						targetKey, prompt, targetPos = dk, dp, dpos
+						curTaskIsChest = false
+					end
+				end
 			end
+
 			if not prompt or not targetPos then
 				farmBusy.dig = false
 				if not sleepSystem.isBusy then
-					if setPranStatus then setPranStatus("No DigSites found", Color3.fromRGB(215, 210, 140)) end
+					if setPranStatus then
+						local emptyMsg = (canChestNow and not canDigNow) and "No matching Chests found"
+							or "No DigSites found"
+						setPranStatus(emptyMsg, Color3.fromRGB(215, 210, 140))
+					end
 					stopAutoFarmMovement()
 				end
 				table.clear(skipUntilMap)
@@ -5075,9 +6069,19 @@ local function startAutoDigChestsLoop()
 				continue
 			end
 
+			-- ทั้งโหมดขุดหลุมและโหมดเปิดกล่องต้องถือพลั่ว (Shovel) ตามเงื่อนไขของเกม
+			local shovel = findToolByName("Shovel", false)
+			if not shovel then
+				if setPranStatus then
+					setPranStatus("Need Shovel!", Color3.fromRGB(255, 130, 120))
+				end
+				stopAutoFarmMovement()
+				task.wait(0.6)
+				continue
+			end
+
 			suspendShiftLockForFarm()
 
-			-- ถือพลั่ว (Shovel) อัตโนมัติ
 			if shovel and shovel.Parent ~= char and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged then
 				pcall(function()
 					myHum:EquipTool(shovel)
@@ -5093,7 +6097,7 @@ local function startAutoDigChestsLoop()
 			myHum:MoveTo(targetPos)
 
 			while isRunning
-				and state.autoDigChests
+				and ((curTaskIsChest and state.autoOpenChests) or (not curTaskIsChest and state.autoDigChests))
 				and not isCharacterPossessed()
 				and prompt.Parent
 				and prompt.Enabled
@@ -5101,7 +6105,11 @@ local function startAutoDigChestsLoop()
 				and myHum.Health > 0
 				and myRoot.Parent
 			do
-				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or sleepSystem.isBusy then
+				local okDigNow, okChestNow = getTimeAllowedModes()
+				if (curTaskIsChest and not okChestNow) or (not curTaskIsChest and not okDigNow) then
+					break
+				end
+				if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or sleepSystem.isBusy or forestNpcSystem.isBusy then
 					farmBusy.dig = false
 					lastProgressTime = os.clock()
 					task.wait(0.08)
@@ -5125,8 +6133,8 @@ local function startAutoDigChestsLoop()
 				local dist = stepChaseMovement(ctx, char, myHum, myRoot, livePos, nil, maxActDist)
 
 				if setPranStatus then
-					local act = prompt.ActionText ~= "" and prompt.ActionText or "DigSite"
-					setPranStatus(string.format("%s (%dm)", act, math.floor(dist)), Color3.fromRGB(240, 200, 95))
+					local act = prompt.ActionText ~= "" and prompt.ActionText or (curTaskIsChest and "Open Chest" or "DigSite")
+					setPranStatus(string.format("%s (%dm)", act, math.floor(dist)), curTaskIsChest and Color3.fromRGB(130, 225, 165) or Color3.fromRGB(240, 200, 95))
 				end
 
 				if dist <= maxActDist then
@@ -5150,8 +6158,8 @@ local function startAutoDigChestsLoop()
 				task.wait(0.05)
 			end
 
-			-- หยุดเดินแล้วทำลำดับ ขุด 3 ครั้ง (Dig 0/3 -> 1/3 -> 2/3) + เปิดกล่อง 1 ครั้ง (Open chest)
-			if reached and isRunning and state.autoDigChests and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() then
+			-- หยุดเดินแล้วทำลำดับ: โหมดขุดหลุม -> ขุดครบ 3 ขั้นแล้วหยุด (ไม่เปิดกล่อง) | โหมดเปิดกล่อง -> เปิดเฉพาะกล่อง
+			if reached and isRunning and ((curTaskIsChest and state.autoOpenChests) or (not curTaskIsChest and state.autoDigChests)) and not killAuraEngaged and not sleepSystem.isBusy and not autoEatEngaged and not isCharacterPossessed() then
 				setGameSprinting(false)
 				if myHum.Parent and myRoot.Parent then
 					myHum:MoveTo(myRoot.Position)
@@ -5159,13 +6167,15 @@ local function startAutoDigChestsLoop()
 				task.wait(0.15)
 
 				local sitePos = getPromptWorldPos(prompt) or targetPos
-				activeDigTarget = targetKey
-				activeDigPos = sitePos
+				if not curTaskIsChest then
+					activeDigTarget = targetKey
+					activeDigPos = sitePos
+				end
 				local activePrompt = findPromptInTarget(targetKey, sitePos, false) or prompt
 				local stuckSameCount = 0
 
 				for attempt = 1, 8 do
-					if not isRunning or not state.autoDigChests or killAuraEngaged or sleepSystem.isBusy or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
+					if not isRunning or ((curTaskIsChest and not state.autoOpenChests) or (not curTaskIsChest and not state.autoDigChests)) or killAuraEngaged or farmBusy.bandit or sleepSystem.isBusy or autoEatEngaged or isCharacterPossessed() or isCharacterRagdolled(char, myHum) then
 						break
 					end
 					if not activePrompt or not activePrompt.Parent or not activePrompt.Enabled then
@@ -5176,28 +6186,48 @@ local function startAutoDigChestsLoop()
 					local lowerAct = string.lower(actText)
 					local isOpenStage = string.find(lowerAct, "open") ~= nil or string.find(lowerAct, "เปิด") ~= nil
 
+					-- โหมดขุดหลุมอย่างเดียว: พอขุดจนกลายเป็นกล่องให้หยุดทันที ไม่เปิดกล่อง!
+					if not curTaskIsChest and isOpenStage then
+						activeDigTarget = nil
+						activeDigPos = nil
+						if setPranStatus then
+							setPranStatus("Dig Done! (Skipped Chest)", Color3.fromRGB(130, 225, 165))
+						end
+						break
+					end
+					-- โหมดเปิดกล่องอย่างเดียว: ถ้าไม่ใช่ขั้นเปิดกล่องให้หยุดทันที
+					if curTaskIsChest and not isOpenStage then
+						break
+					end
+
 					if isOpenStage then
-						-- เช็คกุญแจก่อนกดเปิดกล่อง
 						local tier = getPromptChestTier(activePrompt, targetKey)
+						if tier and state.chestTierFilter and state.chestTierFilter[tier] == false then
+							skipUntilMap[targetKey] = os.clock() + 30
+							break
+						end
 						if tier and getKeyCountForTier(tier) <= 0 then
 							if setPranStatus then
 								setPranStatus(string.format("Need Tier %d Key (skip)", tier), Color3.fromRGB(255, 145, 115))
 							end
 							skipUntilMap[targetKey] = os.clock() + 30
-							activeDigTarget = nil
-							activeDigPos = nil
 							break
 						end
-						-- ถ้ารอบแรกยังเปิดไม่ติด ลองถือ Tool กุญแจ Tier นั้นด้วย
+						-- ถือพลั่ว (Shovel) ก่อนเปิดกล่องเสมอ (ถ้ากดรอบแรกไม่ติดค่อยลองถือ Tool กุญแจ Tier นั้น)
 						if stuckSameCount >= 1 and tier then
 							local keyTool = findKeyToolByTier(tier)
 							if keyTool and keyTool.Parent ~= char then
 								pcall(function() myHum:EquipTool(keyTool) end)
 								task.wait(0.2)
 							end
+						else
+							local curShovel = findToolByName("Shovel", false)
+							if curShovel and curShovel.Parent ~= char then
+								pcall(function() myHum:EquipTool(curShovel) end)
+								task.wait(0.2)
+							end
 						end
 					else
-						-- ขั้นขุดดิน: ต้องถือพลั่ว (Shovel) เสมอตามเงื่อนไขเกม
 						local curShovel = findToolByName("Shovel", false)
 						if curShovel and curShovel.Parent ~= char then
 							pcall(function() myHum:EquipTool(curShovel) end)
@@ -5597,7 +6627,7 @@ do
 		end
 
 		local function computeLobbyPath(fromPos, toPos)
-			for _, radius in ipairs({ 3.2, 2.2 }) do
+			for _, radius in ipairs({ 3.2, 2.4, 1.8 }) do
 				local path = pfs:CreatePath({
 					AgentRadius = radius,
 					AgentHeight = 5,
@@ -5902,28 +6932,34 @@ local function startAutoRollPerkLoop()
 			local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
 			if npcPos and myHum and myRoot then
-				local dist = (npcPos - myRoot.Position).Magnitude
-				local maxAllowed = math.max(8, (perkGachaCfg.MaxDistance or 20) - 4)
-				if dist > maxAllowed then
-					if setPerkStatus then
-						setPerkStatus(string.format("Walking to Shaman (%dm)...", math.floor(dist)), Color3.fromRGB(235, 210, 130))
+				local shamanModel = workspace:FindFirstChild("Shaman")
+				local shamanRoot = shamanModel and (shamanModel:FindFirstChild("HumanoidRootPart") or shamanModel.PrimaryPart)
+				local walkGoal = npcPos
+				if shamanRoot and shamanRoot:IsA("BasePart") then
+					local flatLook = Vector3.new(shamanRoot.CFrame.LookVector.X, 0, shamanRoot.CFrame.LookVector.Z)
+					if flatLook.Magnitude > 0.1 then
+						-- จุดยืนตรงบันไดหน้า Shaman (ห่างด้านหน้า NPC ~5 studs)
+						walkGoal = shamanRoot.Position + flatLook.Unit * 5.0
 					end
-					myHum:MoveTo(npcPos)
-					local walkStart = os.clock()
-					while isRunning and state.autoRollPerk and myHum.Parent and myRoot.Parent do
-						local curDist = (npcPos - myRoot.Position).Magnitude
-						if curDist <= maxAllowed then
-							break
+				end
+
+				local distToStairs = (walkGoal - myRoot.Position).Magnitude
+				if distToStairs > 3.8 then
+					suspendShiftLockForFarm()
+					lobbyShop.walkPathTo(
+						walkGoal,
+						3.5,
+						35,
+						function()
+							return state.autoRollPerk
+						end,
+						function(d)
+							if setPerkStatus then
+								setPerkStatus(string.format("Running to Shaman (%dm)...", math.floor(d)), Color3.fromRGB(235, 210, 130))
+							end
 						end
-						if os.clock() - walkStart > 20 then
-							break
-						end
-						myHum:MoveTo(npcPos)
-						task.wait(0.2)
-					end
-					if myHum.Parent and myRoot.Parent then
-						myHum:MoveTo(myRoot.Position)
-					end
+					)
+					restoreShiftLockAfterFarm()
 					if not isRunning or not state.autoRollPerk then
 						continue
 					end
@@ -6221,7 +7257,17 @@ do
 			matMatch = isStoneCfg or (inst.Material == Enum.Material.Slate) or isInRockFolder(inst)
 		elseif mode == "Wood" then
 			local lname = string.lower(inst.Name)
-			if not string.find(lname, "branch") and not string.find(lname, "twig") and not string.find(lname, "leaf") then
+			local pModel = inst:FindFirstAncestorOfClass("Model")
+			local pName = pModel and string.lower(pModel.Name) or ""
+			if not string.find(lname, "branch", 1, true)
+				and not string.find(lname, "twig", 1, true)
+				and not string.find(lname, "leaf", 1, true)
+				and not string.find(lname, "leaves", 1, true)
+				and not string.find(lname, "stump", 1, true)
+				and not string.find(lname, "joint", 1, true)
+				and not string.find(lname, "ตอ", 1, true)
+				and not string.find(pName, "stump", 1, true)
+			then
 				local isWoodCfg = false
 				if swordConfigTable and type(swordConfigTable.IsWood) == "function" then
 					local okW, resW = capGuard.call(swordConfigTable.IsWood, inst)
@@ -6230,7 +7276,30 @@ do
 					end
 				end
 				if isWoodCfg or isInStandingTreeFolder(inst) then
-					matMatch = true
+					-- ตรวจสอบว่ายังมีลำต้นยืนต้นอยู่จริง ไม่ใช่ตอไม้ที่ถูกตัดไปแล้ว
+					local hasTallTrunk = (inst.Size.Y >= 5.0)
+					if not hasTallTrunk and pModel and pModel.Parent then
+						for _, sibling in ipairs(pModel:GetDescendants()) do
+							if sibling:IsA("BasePart")
+								and sibling.Anchored
+								and sibling.Transparency < 0.5
+								and CollectionService:HasTag(sibling, "Destructible")
+								and sibling.Size.Y >= 5.0
+							then
+								local sn = string.lower(sibling.Name)
+								if not string.find(sn, "leaf", 1, true)
+									and not string.find(sn, "leaves", 1, true)
+									and not string.find(sn, "stump", 1, true)
+								then
+									hasTallTrunk = true
+									break
+								end
+							end
+						end
+					end
+					if hasTallTrunk then
+						matMatch = true
+					end
 				end
 			end
 		end
@@ -6398,7 +7467,7 @@ do
 					continue
 				end
 
-				local higherBusy = killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy
+				local higherBusy = killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy or forestNpcSystem.isBusy
 				if higherBusy then
 					if not isOre then farmBusy.chop = false end
 					task.wait(0.08)
@@ -6489,7 +7558,7 @@ do
 					and myHum.Health > 0
 					and myRoot.Parent
 				do
-					if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy then
+					if killAuraEngaged or bossFarmEngaged or farmBusy.monster or farmBusy.bandit or farmBusy.animal or farmBusy.dig or (isOre and farmBusy.chop) or sleepSystem.isBusy or forestNpcSystem.isBusy then
 						if not isOre then farmBusy.chop = false end
 						lastProgressTime = os.clock()
 						if lastValidHitTime then
@@ -7681,11 +8750,23 @@ do
 		}
 	end
 
+	farmBusy.getIsDay = function()
+		local s = worldSystem.getSnapshot()
+		return s and (s.isDay == true)
+	end
+
 	stopAllFarmsForExtract = function()
 		state.autoFarmAnimals = false
 		state.autoFarmMonsters = false
+		state.autoFarmBandits = false
 		state.autoFarmBosses = false
+		state.autoOpenChests = false
 		state.autoDigChests = false
+		state.digTimeMode = "All"
+		state.autoOpenChests = false
+		state.chestTimeMode = "All"
+		state.chestTierFilter = { [1] = true, [2] = true, [3] = true }
+		state.autoFarmBandits = false
 		state.autoChopWood = false
 		state.autoMineOre = false
 		if stopAllFarmModesUI then
@@ -8650,10 +9731,10 @@ do
 				end
 
 				local extractActive = (type(worldSystem.isExtractActive) == "function" and worldSystem.isExtractActive())
-				if not state.autoSleepAtNight or extractActive then
+				if not state.autoSleepAtNight or extractActive or bossFarmEngaged then
 					autoLoopBusy = false
 					nightFailStreak = 0
-					if sleepSystem.manualMode == nil and (extractActive or not state.autoSnipeTreehouse) then
+					if sleepSystem.manualMode == nil and (extractActive or bossFarmEngaged or not state.autoSnipeTreehouse) then
 						if sleepSystem.isBusy then
 							setBusy(false)
 							setSleepStatus("Idle", nil)
@@ -9160,12 +10241,29 @@ do
 		return m:FindFirstChild("Open"), m:FindFirstChild("Learn"), m:FindFirstChild("Closed")
 	end
 
+	local npcScanCache = {
+		merchant = nil,
+		merchantAt = 0,
+		monk = nil,
+		monkAt = 0,
+	}
+
+	local function isPlayerCharacterModel(m)
+		if not m then return false end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.Character == m then
+				return true
+			end
+		end
+		return false
+	end
+
 	function forestNpcSystem.findWanderingMerchant()
 		if currentZone ~= "Pran" then return nil, nil end
 		for _, inst in ipairs(CollectionService:GetTagged("WanderingMerchant")) do
 			if inst and inst.Parent then
 				local p = getNpcPos(inst)
-				if p and p.Y > 0 then
+				if p and p.Y > -50 then
 					return inst, p
 				end
 			end
@@ -9173,8 +10271,43 @@ do
 		local wm = workspace:FindFirstChild("WanderingMerchant")
 		if wm and wm.Parent then
 			local p = getNpcPos(wm)
-			if p and p.Y > 0 then
+			if p and p.Y > -50 then
 				return wm, p
+			end
+		end
+		if npcScanCache.merchant and npcScanCache.merchant.Parent then
+			local p = getNpcPos(npcScanCache.merchant)
+			if p and p.Y > -50 then
+				return npcScanCache.merchant, p
+			end
+		end
+		local now = os.clock()
+		if (now - npcScanCache.merchantAt) >= 1.5 then
+			npcScanCache.merchantAt = now
+			npcScanCache.merchant = nil
+			for _, desc in ipairs(workspace:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") and desc.Parent then
+					local ln = string.lower(desc.Name .. " " .. tostring(desc.ActionText) .. " " .. tostring(desc.ObjectText))
+					if string.find(ln, "merchant", 1, true) or string.find(ln, "พ่อค้า", 1, true) then
+						local model = desc:FindFirstAncestorOfClass("Model") or desc.Parent
+						if model and not isPlayerCharacterModel(model) then
+							local p = getNpcPos(model)
+							if p and p.Y > -50 then
+								npcScanCache.merchant = model
+								return model, p
+							end
+						end
+					end
+				elseif desc:IsA("Model") and not isPlayerCharacterModel(desc) then
+					local mn = string.lower(desc.Name)
+					if string.find(mn, "wanderingmerchant", 1, true) or desc:GetAttribute("MerchantName") ~= nil then
+						local p = getNpcPos(desc)
+						if p and p.Y > -50 then
+							npcScanCache.merchant = desc
+							return desc, p
+						end
+					end
+				end
 			end
 		end
 		return nil, nil
@@ -9183,9 +10316,9 @@ do
 	function forestNpcSystem.findWanderingMonk()
 		if currentZone ~= "Pran" then return nil, nil end
 		for _, inst in ipairs(CollectionService:GetTagged("WanderingMonk")) do
-			if inst and inst.Parent then
+			if inst and inst.Parent and inst.Name ~= "MonkOutfit_R6" then
 				local p = getNpcPos(inst)
-				if p and p.Y > 0 then
+				if p and p.Y > -50 then
 					return inst, p
 				end
 			end
@@ -9197,8 +10330,43 @@ do
 					or (string.find(string.lower(child.Name), "wanderingmonk", 1, true) ~= nil)
 				if isMonk then
 					local p = getNpcPos(child)
-					if p and p.Y > 0 then
+					if p and p.Y > -50 then
 						return child, p
+					end
+				end
+			end
+		end
+		if npcScanCache.monk and npcScanCache.monk.Parent then
+			local p = getNpcPos(npcScanCache.monk)
+			if p and p.Y > -50 then
+				return npcScanCache.monk, p
+			end
+		end
+		local now = os.clock()
+		if (now - npcScanCache.monkAt) >= 1.5 then
+			npcScanCache.monkAt = now
+			npcScanCache.monk = nil
+			for _, desc in ipairs(workspace:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") and desc.Parent then
+					local ln = string.lower(desc.Name .. " " .. tostring(desc.ActionText) .. " " .. tostring(desc.ObjectText))
+					if desc.Name == "MonkPrompt" or string.find(ln, "monk", 1, true) or string.find(ln, "พระ", 1, true) or string.find(ln, "อาคม", 1, true) then
+						local model = desc:FindFirstAncestorOfClass("Model") or desc.Parent
+						if model and model.Name ~= "MonkOutfit_R6" and not isPlayerCharacterModel(model) then
+							local p = getNpcPos(model)
+							if p and p.Y > -50 then
+								npcScanCache.monk = model
+								return model, p
+							end
+						end
+					end
+				elseif desc:IsA("Model") and desc.Name ~= "MonkOutfit_R6" and not isPlayerCharacterModel(desc) then
+					local mn = string.lower(desc.Name)
+					if desc:GetAttribute("MonkName") ~= nil or string.find(mn, "wanderingmonk", 1, true) then
+						local p = getNpcPos(desc)
+						if p and p.Y > -50 then
+							npcScanCache.monk = desc
+							return desc, p
+						end
 					end
 				end
 			end
@@ -9281,64 +10449,164 @@ do
 			return true
 		end
 
+		syncPassObstacles()
 		suspendShiftLockForFarm()
-		local path = PathfindingService:CreatePath({ AgentRadius = 2.4, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 8 })
-		local okPath = pcall(function() path:ComputeAsync(myRoot.Position, dest) end)
-		local ctx = {}
 		local startT = os.clock()
+		local sidestepSign = 1
 
-		if okPath and path.Status == Enum.PathStatus.Success then
-			for _, wp in ipairs(path:GetWaypoints()) do
-				if not isRunning or (cancelFn and cancelFn()) then
-					stopAutoFarmMovement()
-					return false
+		local function computeNpcPath(fromPos, toPos)
+			for _, radius in ipairs({ 2.8, 2.0 }) do
+				local path = PathfindingService:CreatePath({
+					AgentRadius = radius,
+					AgentHeight = 5,
+					AgentCanJump = true,
+					WaypointSpacing = 7,
+				})
+				local okPath = pcall(function() path:ComputeAsync(fromPos, toPos) end)
+				if okPath and path.Status == Enum.PathStatus.Success then
+					local wps = path:GetWaypoints()
+					if #wps >= 2 then
+						return wps
+					end
 				end
-				if not targetModel.Parent or not myHum.Parent or myHum.Health <= 0 or not myRoot.Parent then
-					stopAutoFarmMovement()
-					return false
+			end
+			return nil
+		end
+
+		local function sidestepNpc(towardPos)
+			if not myHum.Parent or not myRoot.Parent then return end
+			local cur = myRoot.Position
+			local dir = Vector3.new(towardPos.X - cur.X, 0, towardPos.Z - cur.Z)
+			dir = (dir.Magnitude > 0.1) and dir.Unit or Vector3.new(1, 0, 0)
+			local perp = Vector3.new(-dir.Z, 0, dir.X) * sidestepSign
+			sidestepSign = -sidestepSign
+			local escapePos = cur + perp * 9 + dir * 3
+			triggerSafeJump(char, myHum)
+			local tEsc = os.clock()
+			while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent and (os.clock() - tEsc) < 0.55 do
+				setChaseDriveTarget(escapePos, 0.35)
+				task.wait(0.06)
+			end
+		end
+
+		while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myHum.Health > 0 and myRoot.Parent and (os.clock() - startT) < maxSec do
+			local liveDest = getNpcPos(targetModel)
+			if not liveDest then
+				stopAutoFarmMovement()
+				syncPassObstacles()
+				return false
+			end
+			local dTotal = (liveDest - myRoot.Position).Magnitude
+			if dTotal <= stopDist then
+				stopAutoFarmMovement()
+				syncPassObstacles()
+				return true
+			end
+			if statusSetter then
+				statusSetter(string.format("%s (%dm)...", labelPrefix, math.floor(dTotal)), Color3.fromRGB(245, 205, 110))
+			end
+
+			local wps = computeNpcPath(myRoot.Position, liveDest)
+			if wps then
+				local needRepath = false
+				local pathBornAt = os.clock()
+				for i = 2, #wps do
+					local wp = wps[i]
+					if not isRunning or (cancelFn and cancelFn()) or not targetModel.Parent or not myHum.Parent or myHum.Health <= 0 or not myRoot.Parent then
+						stopAutoFarmMovement()
+						syncPassObstacles()
+						return false
+					end
+					if wp.Action == Enum.PathWaypointAction.Jump then
+						triggerSafeJump(char, myHum)
+					end
+					local wpStart = os.clock()
+					local lastCheckT = wpStart
+					local lastCheckPos = myRoot.Position
+					while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent do
+						local livePos = getNpcPos(targetModel)
+						if not livePos then
+							stopAutoFarmMovement()
+							syncPassObstacles()
+							return false
+						end
+						local dNpc = (livePos - myRoot.Position).Magnitude
+						if statusSetter then
+							statusSetter(string.format("%s (%dm)...", labelPrefix, math.floor(dNpc)), Color3.fromRGB(245, 205, 110))
+						end
+						if dNpc <= stopDist then
+							stopAutoFarmMovement()
+							syncPassObstacles()
+							return true
+						end
+						-- เปิดสปรินต์ปกติระหว่างวิ่งหา NPC
+						if localPlayer:GetAttribute("SprintExhausted") == true or dNpc <= stopDist + 4 then
+							setGameSprinting(false)
+						else
+							setGameSprinting(true)
+						end
+						local wpFlat = Vector3.new(wp.Position.X - myRoot.Position.X, 0, wp.Position.Z - myRoot.Position.Z).Magnitude
+						if wpFlat <= 4.5 then
+							break
+						end
+						local now = os.clock()
+						if (now - startT) >= maxSec or (now - pathBornAt) >= 4.5 then
+							needRepath = true
+							break
+						end
+						if (now - lastCheckT) >= 0.6 then
+							local moved = Vector3.new(myRoot.Position.X - lastCheckPos.X, 0, myRoot.Position.Z - lastCheckPos.Z).Magnitude
+							lastCheckT = now
+							lastCheckPos = myRoot.Position
+							if moved < 1.2 then
+								sidestepNpc(wp.Position)
+								needRepath = true
+								break
+							end
+						end
+						if (now - wpStart) >= 3.5 then
+							needRepath = true
+							break
+						end
+						setChaseDriveTarget(wp.Position, 0.35)
+						task.wait(0.06)
+					end
+					if needRepath or (os.clock() - startT) >= maxSec then
+						break
+					end
 				end
-				if wp.Action == Enum.PathWaypointAction.Jump then
-					triggerSafeJump(char, myHum)
-				end
-				local wpStart = os.clock()
-				while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent do
+			else
+				-- Fallback เมื่อ Pathfinding ยังสร้างเส้นทางไม่ได้ (เช่น NPC อยู่ไกลมาก): วิ่งตรงเข้าหา 1.5 วิแล้วคำนวณเส้นทางใหม่
+				local tStep = os.clock()
+				local startPos = myRoot.Position
+				while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent and (os.clock() - tStep) < 1.5 do
 					local livePos = getNpcPos(targetModel)
-					if not livePos then stopAutoFarmMovement() return false end
+					if not livePos then stopAutoFarmMovement() syncPassObstacles() return false end
 					local dNpc = (livePos - myRoot.Position).Magnitude
 					if statusSetter then
 						statusSetter(string.format("%s (%dm)...", labelPrefix, math.floor(dNpc)), Color3.fromRGB(245, 205, 110))
 					end
 					if dNpc <= stopDist then
 						stopAutoFarmMovement()
+						syncPassObstacles()
 						return true
 					end
-					local wpFlat = Vector3.new(wp.Position.X - myRoot.Position.X, 0, wp.Position.Z - myRoot.Position.Z).Magnitude
-					if wpFlat <= 4.5 or (os.clock() - wpStart) >= 5.0 or (os.clock() - startT) >= maxSec then
-						break
+					if localPlayer:GetAttribute("SprintExhausted") == true then
+						setGameSprinting(false)
+					else
+						setGameSprinting(true)
 					end
-					stepChaseMovement(ctx, char, myHum, myRoot, wp.Position, nil, 3.2)
+					setChaseDriveTarget(livePos, 0.35)
 					task.wait(0.06)
 				end
-				if (os.clock() - startT) >= maxSec then break end
+				if myRoot.Parent and Vector3.new(myRoot.Position.X - startPos.X, 0, myRoot.Position.Z - startPos.Z).Magnitude < 1.5 then
+					sidestepNpc(liveDest)
+				end
 			end
-		end
-
-		while isRunning and not (cancelFn and cancelFn()) and myHum.Parent and myRoot.Parent and (os.clock() - startT) < maxSec do
-			local livePos = getNpcPos(targetModel)
-			if not livePos then stopAutoFarmMovement() return false end
-			local dNpc = (livePos - myRoot.Position).Magnitude
-			if statusSetter then
-				statusSetter(string.format("%s (%dm)...", labelPrefix, math.floor(dNpc)), Color3.fromRGB(245, 205, 110))
-			end
-			if dNpc <= stopDist then
-				stopAutoFarmMovement()
-				return true
-			end
-			stepChaseMovement(ctx, char, myHum, myRoot, livePos, nil, stopDist * 0.7)
-			task.wait(0.06)
 		end
 
 		stopAutoFarmMovement()
+		syncPassObstacles()
 		local finalPos = getNpcPos(targetModel)
 		return (finalPos ~= nil and myRoot.Parent ~= nil and (finalPos - myRoot.Position).Magnitude <= (stopDist + 4))
 	end
@@ -10559,9 +11827,11 @@ local function buildLeonHubUI()
 			card_killaura = "Kill Aura และสกิลอัตโนมัติ",
 			card_combatfarm = "ฟาร์มต่อสู้ (Combat Auto Farm)",
 			card_animalfarm = "ฟาร์มสัตว์ (Auto Animals)",
-			card_monsterfarm = "ฟาร์มมอน & บอส (Monsters & Boss)",
+			card_monsterfarm = "ฟาร์มมอนสเตอร์ (Monsters)",
+		card_bossfarm = "ฟาร์มบอสอัตโนมัติ (Auto Boss)",
 
-			card_esp = "แสดงตำแหน่ง (ESP Overlays)",
+			card_esp = "สิ่งมีชีวิต & ผู้เล่น (Entities ESP)",
+		card_world_esp = "วัตถุ & จุดสำคัญ (World ESP)",
 			card_graphics = "กราฟิกและวิสัยทัศน์ (Graphics & Vision)",
 
 			card_merchant = "พ่อค้าพเนจร (Wandering Merchant)",
@@ -10584,7 +11854,8 @@ local function buildLeonHubUI()
 			card_system = "ระบบพื้นหลัง (System & Auto Rejoin)",
 			card_config = "ตั้งค่าและบันทึก (Config & Save)",
 
-			lbl_dig = "ขุดกล่องอัตโนมัติ (Auto Dig)",
+			lbl_dig = "ขุดหลุมอัตโนมัติ (Auto Dig)",
+		lbl_openchest = "เปิดกล่องอัตโนมัติ (Auto Open Chests)",
 			lbl_chop = "ตัดไม้อัตโนมัติ (Auto Chop)",
 			lbl_mine = "ขุดแร่อัตโนมัติ (Auto Mine)",
 			lbl_cook = "ย่างเนื้ออัตโนมัติ (Auto Cook)",
@@ -10610,12 +11881,19 @@ local function buildLeonHubUI()
 			btn_animal_use_skill = "ใช้สกิล",
 			btn_animal_no_skill = "ไม่ใช้สกิล",
 			lbl_farm_monsters = "ฟาร์มมอนสเตอร์ (Auto Monsters)",
+		lbl_farm_bandits = "ออโต้ฆ่าโจรป่า (Auto Bandits)",
 			lbl_night_monsters = "สลับตีมอนตอนกลางคืนอัตโนมัติ",
 			lbl_farm_bosses = "ฟาร์มบอสอัตโนมัติ (Auto Bosses)",
 
 			lbl_monster_esp = "Monster ESP (มอน/บอส)",
 			lbl_campfire_esp = "Campfire & Treehouse ESP",
 			lbl_npc_esp = "NPC ESP (พระ/พ่อค้า)",
+		lbl_animal_esp = "สัตว์ป่าตามฟิลเตอร์ (Animals ESP)",
+		lbl_bandit_esp = "กองโจรป่า (Bandits ESP)",
+		lbl_player_esp = "ผู้เล่นอื่น (Players ESP)",
+		lbl_dig_esp = "จุดขุดหลุม (DigSites ESP)",
+		lbl_chest_esp = "กล่องสมบัติ (Chests ESP)",
+		lbl_drop_esp = "ของดรอปโจร (Bandit Drops ESP)",
 			lbl_fullbright = "มองสว่างกลางคืน (Fullbright)",
 			lbl_removefog = "ลบหมอก (Remove Fog)",
 
@@ -10673,9 +11951,11 @@ local function buildLeonHubUI()
 			card_killaura = "Kill Aura & Auto Skill",
 			card_combatfarm = "Combat Auto Farm",
 			card_animalfarm = "Animal Auto Farm",
-			card_monsterfarm = "Monsters & Bosses Auto Farm",
+			card_monsterfarm = "Monsters Auto Farm",
+		card_bossfarm = "Auto Boss",
 
-			card_esp = "ESP Overlays",
+			card_esp = "Entities ESP",
+		card_world_esp = "World ESP",
 			card_graphics = "Graphics & Vision",
 
 			card_merchant = "Wandering Merchant",
@@ -10698,7 +11978,8 @@ local function buildLeonHubUI()
 			card_system = "System & Background",
 			card_config = "Config & Save",
 
-			lbl_dig = "Auto Dig Chests",
+			lbl_dig = "Auto Dig Holes",
+		lbl_openchest = "Auto Open Chests",
 			lbl_chop = "Auto Chop Wood",
 			lbl_mine = "Auto Mine Ore",
 			lbl_cook = "Auto Cook (Roast)",
@@ -10724,12 +12005,19 @@ local function buildLeonHubUI()
 			btn_animal_use_skill = "Use Skill",
 			btn_animal_no_skill = "No Skill",
 			lbl_farm_monsters = "Auto Farm Monsters",
+		lbl_farm_bandits = "Auto Farm Bandits",
 			lbl_night_monsters = "Auto Monsters at Night",
 			lbl_farm_bosses = "Auto Farm Bosses",
 
 			lbl_monster_esp = "Monster ESP",
 			lbl_campfire_esp = "Campfire ESP",
 			lbl_npc_esp = "NPC ESP",
+		lbl_animal_esp = "Animals ESP (Filtered)",
+		lbl_bandit_esp = "Bandits ESP",
+		lbl_player_esp = "Players ESP",
+		lbl_dig_esp = "DigSites ESP",
+		lbl_chest_esp = "Chests ESP (Tier 1-3)",
+		lbl_drop_esp = "Bandit Drops ESP",
 			lbl_fullbright = "Fullbright",
 			lbl_removefog = "Remove Fog",
 
@@ -10768,7 +12056,8 @@ local function buildLeonHubUI()
 	end
 
 	local SUB_TH = {
-		lbl_dig = "ขุดครบ 3 ขั้นด้วยพลั่วและเปิดหีบอัตโนมัติ",
+		lbl_dig = "ขุดหลุมอย่างเดียว 3 ขั้น (ไม่เปิดกล่อง)",
+		lbl_openchest = "เดินเปิดเฉพาะกล่องตาม Tier และช่วงเวลาที่เลือก",
 		lbl_chop = "ถือมีดฟันต้นไม้จนล้มทีละต้น",
 		lbl_mine = "ถืออีเต้อขุดหินจนแตกทั้งก้อน",
 		lbl_cook = "วนย่างอัตโนมัติ • เนื้อทุกชนิด",
@@ -10786,10 +12075,17 @@ local function buildLeonHubUI()
 		lbl_farm_animals = "ล่าสัตว์ที่เลือกตามโหมดอาวุธ (มีด / ปืน / ออโต้)",
 		lbl_farm_monsters = "ฟาร์มผีทั่วไป (เปิดพร้อมบอสและโหมดอื่นได้)",
 		lbl_night_monsters = "มืดเปิดผี+บอสอัตโนมัติ • เช้ากลับไปฟาร์มเดิม",
-		lbl_farm_bosses = "ผีเปรตใช้ปืนถอยยิง • เสือสมิงสลับมีด/ปืนตามเฟส",
+		lbl_farm_bandits = "ใช้ปืนพกคู่ (ไกลสลับไรเฟิล) + กดสกิล + แดชหลบอัตโนมัติ",
+		lbl_farm_bosses = "เปรต(ไรเฟิล) • กระหัง(ยิงตัวจริง) • เสือสมิง(แยกเฟส + ร่างปลอม)",
 		lbl_monster_esp = "ผีทั่วไปสีแดง • บอสสีทอง ทะลุกำแพง",
 		lbl_campfire_esp = "ปักหมุดเพชรแสดงกองไฟและห้างส่องสัตว์",
 		lbl_npc_esp = "ไฮไลต์พระธุดงค์ พ่อค้าเร่ และ NPC ในแมพ",
+		lbl_animal_esp = "ไฮไลต์เฉพาะสัตว์ที่เลือกใน Animal Filter + ระยะ (m)",
+		lbl_bandit_esp = "ไฮไลต์กองโจรป่า (Bandits) + ระยะ (m)",
+		lbl_player_esp = "ไฮไลต์ผู้เล่นอื่นพร้อมชื่อ เลือด (%) และระยะ (m)",
+		lbl_dig_esp = "แสดงป้ายจุดขุดหลุมในป่า + ระยะ (m)",
+		lbl_chest_esp = "ไฮไลต์กล่องตาม Tier ที่เลือกในหน้าฟาร์ม (T1 ฟ้า • T2 ม่วง • T3 ทอง)",
+		lbl_drop_esp = "แสดงป้ายของดรอปจากกองโจร + ระยะ (m)",
 		lbl_fullbright = "ปรับแสงสว่างชัดทั้งกลางวันและกลางคืน",
 		lbl_removefog = "ลบหมอกและควันในป่าให้มองเห็นไกลสุด",
 		lbl_autojoin = "เดินไป Pad_1 ตั้งโหมดความยากแล้วกดเข้าป่าเอง",
@@ -11830,13 +13126,26 @@ local function buildLeonHubUI()
 				state.autoChopWood = false
 				state.autoMineOre = false
 				farmBusy.chop = false
-			else
+			elseif not state.autoOpenChests then
 				farmBusy.dig = false
 			end
+		elseif modeName == "Chest" then
+			state.autoOpenChests = enabled
+			if enabled then
+				state.autoChopWood = false
+				state.autoMineOre = false
+				farmBusy.chop = false
+			elseif not state.autoDigChests then
+				farmBusy.dig = false
+			end
+		elseif modeName == "Bandits" then
+			state.autoFarmBandits = enabled
+			if not enabled then farmBusy.bandit = false end
 		elseif modeName == "Chop" then
 			state.autoChopWood = enabled
 			if enabled then
 				state.autoDigChests = false
+				state.autoOpenChests = false
 				state.autoMineOre = false
 				farmBusy.dig = false
 			else
@@ -11846,6 +13155,7 @@ local function buildLeonHubUI()
 			state.autoMineOre = enabled
 			if enabled then
 				state.autoDigChests = false
+				state.autoOpenChests = false
 				state.autoChopWood = false
 				farmBusy.dig = false
 				farmBusy.chop = false
@@ -11854,8 +13164,10 @@ local function buildLeonHubUI()
 
 		if farmSwitches.Animals then farmSwitches.Animals.setValue(state.autoFarmAnimals) end
 		if farmSwitches.Monsters then farmSwitches.Monsters.setValue(state.autoFarmMonsters) end
+		if farmSwitches.Bandits then farmSwitches.Bandits.setValue(state.autoFarmBandits) end
 		if farmSwitches.Bosses then farmSwitches.Bosses.setValue(state.autoFarmBosses) end
 		if farmSwitches.Dig then farmSwitches.Dig.setValue(state.autoDigChests) end
+		if farmSwitches.Chest then farmSwitches.Chest.setValue(state.autoOpenChests) end
 		if farmSwitches.Chop then farmSwitches.Chop.setValue(state.autoChopWood) end
 		if farmSwitches.Mine then farmSwitches.Mine.setValue(state.autoMineOre) end
 
@@ -11874,8 +13186,10 @@ local function buildLeonHubUI()
 	table.insert(resetUICallbacks, function()
 		if farmSwitches.Animals then farmSwitches.Animals.setValue(state.autoFarmAnimals) end
 		if farmSwitches.Monsters then farmSwitches.Monsters.setValue(state.autoFarmMonsters) end
+		if farmSwitches.Bandits then farmSwitches.Bandits.setValue(state.autoFarmBandits) end
 		if farmSwitches.Bosses then farmSwitches.Bosses.setValue(state.autoFarmBosses) end
 		if farmSwitches.Dig then farmSwitches.Dig.setValue(state.autoDigChests) end
+		if farmSwitches.Chest then farmSwitches.Chest.setValue(state.autoOpenChests) end
 		if farmSwitches.Chop then farmSwitches.Chop.setValue(state.autoChopWood) end
 		if farmSwitches.Mine then farmSwitches.Mine.setValue(state.autoMineOre) end
 		syncPassObstacles()
@@ -11885,8 +13199,10 @@ local function buildLeonHubUI()
 	stopAllFarmModesUI = function()
 		if farmSwitches.Animals then farmSwitches.Animals.setValue(false) end
 		if farmSwitches.Monsters then farmSwitches.Monsters.setValue(false) end
+		if farmSwitches.Bandits then farmSwitches.Bandits.setValue(false) end
 		if farmSwitches.Bosses then farmSwitches.Bosses.setValue(false) end
 		if farmSwitches.Dig then farmSwitches.Dig.setValue(false) end
+		if farmSwitches.Chest then farmSwitches.Chest.setValue(false) end
 		if farmSwitches.Chop then farmSwitches.Chop.setValue(false) end
 		if farmSwitches.Mine then farmSwitches.Mine.setValue(false) end
 		refreshActivityIndicators()
@@ -12145,20 +13461,208 @@ local function buildLeonHubUI()
 	local function buildFarmTab()
 		-- Left 1: Gathering Auto Farm
 		local gatherCard = createSectionCard(farmLeft, "card_gathering", "Pass Auto-ON", 1, true)
-		farmSwitches.Dig = createSwitchRow(gatherCard, "lbl_dig", "Digs 3 stages with Shovel & opens chest", state.autoDigChests, 1, function(v)
+		farmSwitches.Dig = createSwitchRow(gatherCard, "lbl_dig", "Digs holes only (3 stages, skips opening chests)", state.autoDigChests, 1, function(v)
 			setActiveFarmMode("Dig", v)
 		end, true)
-		farmSwitches.Chop = createSwitchRow(gatherCard, "lbl_chop", "Uses knife until each tree falls", state.autoChopWood, 2, function(v)
+
+		-- แถบเลือกช่วงเวลา Auto Dig (ทั้งวัน | เฉพาะกลางวัน)
+		do
+			local digTimeBar = Instance.new("Frame")
+			digTimeBar.Name = "DigTimeModeBar"
+			digTimeBar.LayoutOrder = 2
+			digTimeBar.Size = UDim2.new(1, 0, 0, 26)
+			digTimeBar.BackgroundColor3 = THEME.InputBg
+			digTimeBar.BorderSizePixel = 0
+			digTimeBar.ZIndex = 9
+			digTimeBar.Parent = gatherCard
+			addCorner(digTimeBar, 7)
+			addStroke(digTimeBar, THEME.BorderSoft, 1, 0)
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 3); pad.PaddingBottom = UDim.new(0, 3)
+			pad.PaddingLeft = UDim.new(0, 3); pad.PaddingRight = UDim.new(0, 3)
+			pad.Parent = digTimeBar
+			local lay = Instance.new("UIListLayout")
+			lay.FillDirection = Enum.FillDirection.Horizontal
+			lay.Padding = UDim.new(0, 4)
+			lay.SortOrder = Enum.SortOrder.LayoutOrder
+			lay.Parent = digTimeBar
+
+			local DIG_TIMES = {
+				{ key = "All", label = "ทั้งวัน (Day+Night)" },
+				{ key = "Day", label = "เฉพาะกลางวัน (Day)" },
+			}
+			local dtBtns = {}
+			local function refreshDigTimeBtns()
+				for _, m in ipairs(DIG_TIMES) do
+					local b = dtBtns[m.key]
+					if b then
+						local active = (state.digTimeMode == m.key)
+						b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+					end
+				end
+			end
+			for i, m in ipairs(DIG_TIMES) do
+				local b = Instance.new("TextButton")
+				b.LayoutOrder = i
+				b.Size = UDim2.new(0.5, -2, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.Text = m.label
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 10
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = digTimeBar
+				addCorner(b, 5)
+				dtBtns[m.key] = b
+				table.insert(connections, b.Activated:Connect(function()
+					state.digTimeMode = m.key
+					refreshDigTimeBtns()
+					configManager.save()
+				end))
+			end
+			refreshDigTimeBtns()
+			table.insert(resetUICallbacks, refreshDigTimeBtns)
+			table.insert(themeRefreshCallbacks, refreshDigTimeBtns)
+		end
+
+		farmSwitches.Chest = createSwitchRow(gatherCard, "lbl_openchest", "Opens chests only by selected Tier & schedule", state.autoOpenChests, 3, function(v)
+			setActiveFarmMode("Chest", v)
+		end, true)
+
+		-- แถบเลือกช่วงเวลา Auto Open Chests (ทั้งวัน | เฉพาะกลางคืน) + แถบเลือก Tier กล่อง (T1 | T2 | T3)
+		do
+			local chestTimeBar = Instance.new("Frame")
+			chestTimeBar.Name = "ChestTimeModeBar"
+			chestTimeBar.LayoutOrder = 4
+			chestTimeBar.Size = UDim2.new(1, 0, 0, 26)
+			chestTimeBar.BackgroundColor3 = THEME.InputBg
+			chestTimeBar.BorderSizePixel = 0
+			chestTimeBar.ZIndex = 9
+			chestTimeBar.Parent = gatherCard
+			addCorner(chestTimeBar, 7)
+			addStroke(chestTimeBar, THEME.BorderSoft, 1, 0)
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 3); pad.PaddingBottom = UDim.new(0, 3)
+			pad.PaddingLeft = UDim.new(0, 3); pad.PaddingRight = UDim.new(0, 3)
+			pad.Parent = chestTimeBar
+			local lay = Instance.new("UIListLayout")
+			lay.FillDirection = Enum.FillDirection.Horizontal
+			lay.Padding = UDim.new(0, 4)
+			lay.SortOrder = Enum.SortOrder.LayoutOrder
+			lay.Parent = chestTimeBar
+
+			local CHEST_TIMES = {
+				{ key = "All", label = "ทั้งวัน (Day+Night)" },
+				{ key = "Night", label = "เฉพาะกลางคืน (Night)" },
+			}
+			local ctBtns = {}
+			local function refreshChestTimeBtns()
+				for _, m in ipairs(CHEST_TIMES) do
+					local b = ctBtns[m.key]
+					if b then
+						local active = (state.chestTimeMode == m.key)
+						b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+					end
+				end
+			end
+			for i, m in ipairs(CHEST_TIMES) do
+				local b = Instance.new("TextButton")
+				b.LayoutOrder = i
+				b.Size = UDim2.new(0.5, -2, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.Text = m.label
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 10
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = chestTimeBar
+				addCorner(b, 5)
+				ctBtns[m.key] = b
+				table.insert(connections, b.Activated:Connect(function()
+					state.chestTimeMode = m.key
+					refreshChestTimeBtns()
+					configManager.save()
+				end))
+			end
+			refreshChestTimeBtns()
+			table.insert(resetUICallbacks, refreshChestTimeBtns)
+			table.insert(themeRefreshCallbacks, refreshChestTimeBtns)
+
+			local tierBar = Instance.new("Frame")
+			tierBar.Name = "ChestTierFilterBar"
+			tierBar.LayoutOrder = 5
+			tierBar.Size = UDim2.new(1, 0, 0, 26)
+			tierBar.BackgroundColor3 = THEME.InputBg
+			tierBar.BorderSizePixel = 0
+			tierBar.ZIndex = 9
+			tierBar.Parent = gatherCard
+			addCorner(tierBar, 7)
+			addStroke(tierBar, THEME.BorderSoft, 1, 0)
+			local tPad = Instance.new("UIPadding")
+			tPad.PaddingTop = UDim.new(0, 3); tPad.PaddingBottom = UDim.new(0, 3)
+			tPad.PaddingLeft = UDim.new(0, 3); tPad.PaddingRight = UDim.new(0, 3)
+			tPad.Parent = tierBar
+			local tLay = Instance.new("UIListLayout")
+			tLay.FillDirection = Enum.FillDirection.Horizontal
+			tLay.Padding = UDim.new(0, 4)
+			tLay.SortOrder = Enum.SortOrder.LayoutOrder
+			tLay.Parent = tierBar
+
+			local tierBtns = {}
+			local function refreshTierBtns()
+				for t = 1, 3 do
+					local b = tierBtns[t]
+					if b then
+						local active = (state.chestTierFilter[t] ~= false)
+						b.BackgroundColor3 = active and THEME.AccentDark or THEME.InputBg
+						b.TextColor3 = active and THEME.TextPrimary or THEME.TextSecondary
+					end
+				end
+			end
+			for t = 1, 3 do
+				local b = Instance.new("TextButton")
+				b.LayoutOrder = t
+				b.Size = UDim2.new(1 / 3, -3, 1, 0)
+				b.BackgroundColor3 = THEME.InputBg
+				b.BorderSizePixel = 0
+				b.AutoButtonColor = false
+				b.Text = "Tier " .. tostring(t)
+				b.TextColor3 = THEME.TextSecondary
+				b.TextSize = 10
+				b.ZIndex = 10
+				applyFont(b, "Bold")
+				b.Parent = tierBar
+				addCorner(b, 5)
+				tierBtns[t] = b
+				table.insert(connections, b.Activated:Connect(function()
+					state.chestTierFilter[t] = not (state.chestTierFilter[t] ~= false)
+					refreshTierBtns()
+					if type(npcEsp.extraRefresh) == "function" then npcEsp.extraRefresh() end
+					configManager.save()
+				end))
+			end
+			refreshTierBtns()
+			table.insert(resetUICallbacks, refreshTierBtns)
+			table.insert(themeRefreshCallbacks, refreshTierBtns)
+		end
+
+		farmSwitches.Chop = createSwitchRow(gatherCard, "lbl_chop", "Uses knife until each tree falls", state.autoChopWood, 6, function(v)
 			setActiveFarmMode("Chop", v)
 		end, true)
-		farmSwitches.Mine = createSwitchRow(gatherCard, "lbl_mine", "Uses Pickaxe until rock breaks", state.autoMineOre, 3, function(v)
+		farmSwitches.Mine = createSwitchRow(gatherCard, "lbl_mine", "Uses Pickaxe until rock breaks", state.autoMineOre, 7, function(v)
 			setActiveFarmMode("Mine", v)
 		end, true)
 
 		do
 			local mineModeBar = Instance.new("Frame")
 			mineModeBar.Name = "MineOreModeBar"
-			mineModeBar.LayoutOrder = 4
+			mineModeBar.LayoutOrder = 8
 			mineModeBar.Size = UDim2.new(1, 0, 0, 28)
 			mineModeBar.BackgroundColor3 = THEME.InputBg
 			mineModeBar.BorderSizePixel = 0
@@ -13043,6 +14547,9 @@ local function buildLeonHubUI()
 			local targetAnimalPill
 
 			local function refreshAnimalFilterUI()
+				if type(npcEsp.extraRefresh) == "function" then
+					npcEsp.extraRefresh()
+				end
 				allAnimalsBtn.Text = "All Animals: " .. (state.selectAllAnimals and "ON" or "OFF")
 				allAnimalsBtn.BackgroundColor3 = state.selectAllAnimals and THEME.AccentDark or THEME.ControlBg
 
@@ -13266,11 +14773,15 @@ local function buildLeonHubUI()
 			table.insert(themeRefreshCallbacks, refreshAnimalSkillBtns)
 		end
 
-		-- Right 2: Monsters & Bosses Auto Farm (แยกช่อง + เลือก Melee / Gun / Auto)
+		-- Right 2: Monsters Auto Farm (แยกช่องจาก Auto Boss ชัดเจน)
 		local monsterFarmCard = createSectionCard(combatRight, "card_monsterfarm", "Pass Auto-ON", 2, true)
 
 		farmSwitches.Monsters = createSwitchRow(monsterFarmCard, "lbl_farm_monsters", "Normal ghosts (works with Bosses)", state.autoFarmMonsters, 2, function(v)
 			setActiveFarmMode("Monsters", v)
+		end, true)
+
+		farmSwitches.Bandits = createSwitchRow(monsterFarmCard, "lbl_farm_bandits", "DuoGuns (Rifle at range) + Skills + Dash", state.autoFarmBandits, 3, function(v)
+			setActiveFarmMode("Bandits", v)
 		end, true)
 
 		-- Auto Monsters at Night (Dusk -> ON Monsters+Boss, Dawn -> Resume previous)
@@ -13408,7 +14919,9 @@ local function buildLeonHubUI()
 			end)
 		end
 
-		farmSwitches.Bosses = createSwitchRow(monsterFarmCard, "lbl_farm_bosses", "Preta (Gun) & Saming (Hybrid) • Boss first", state.autoFarmBosses, 3, function(v)
+		-- Right 3: Auto Boss (แยกช่องอิสระ ทำงานตามลำดับบอสและเฟสอัตโนมัติ)
+		local bossFarmCard = createSectionCard(combatRight, "card_bossfarm", "Auto Strategy", 3, true)
+		farmSwitches.Bosses = createSwitchRow(bossFarmCard, "lbl_farm_bosses", "Preta (Rifle) • Kahuk (Real) • Saming (P1/P2/P3 + Fake)", state.autoFarmBosses, 1, function(v)
 			setActiveFarmMode("Bosses", v)
 		end, true)
 
@@ -13549,51 +15062,69 @@ local function buildLeonHubUI()
 	-- TAB 4: ESP (Left: ESP Overlays | Right: Graphics & Vision)
 	-- ==========================================
 	local function buildEspTab()
-		local espCard = createSectionCard(espLeft, "card_esp", "Visuals", 1, true)
+		-- Left: สิ่งมีชีวิต & ผู้เล่น (Entities ESP)
+		local espCard = createSectionCard(espLeft, "card_esp", "Entities", 1, true)
 		local monsterSwitch = createSwitchRow(espCard, "lbl_monster_esp", "Normal = Red • Boss = Gold highlight", state.enabled, 1, function(v)
 			state.enabled = v
 			updateAllMonsterESPVisibility()
 			configManager.save()
 		end, true)
-		local campfireSwitch = createSwitchRow(espCard, "lbl_campfire_esp", "Diamond markers for Campfires & Treehouse", state.campfireESP, 2, function(v)
-			state.campfireESP = v
-			if v then scanCampfires() end
-			updateAllCampfireESPVisibility()
+		local animalEspSwitch = createSwitchRow(espCard, "lbl_animal_esp", "Follows Animal Filter in Combat tab + distance", state.animalESP, 2, function(v)
+			state.animalESP = v
+			npcEsp.extraRefresh()
 			configManager.save()
 		end, true)
-		local npcSwitch = createSwitchRow(espCard, "lbl_npc_esp", "Highlights Wandering Monk, Merchant & NPCs", state.npcESP, 3, function(v)
+		local banditEspSwitch = createSwitchRow(espCard, "lbl_bandit_esp", "Highlights Forest Bandits + distance", state.banditESP, 3, function(v)
+			state.banditESP = v
+			npcEsp.extraRefresh()
+			configManager.save()
+		end, true)
+		local playerEspSwitch = createSwitchRow(espCard, "lbl_player_esp", "Highlights other players (Name, HP% & distance)", state.playerESP, 4, function(v)
+			state.playerESP = v
+			npcEsp.extraRefresh()
+			configManager.save()
+		end, true)
+		local npcSwitch = createSwitchRow(espCard, "lbl_npc_esp", "Highlights Wandering Monk, Merchant & NPCs", state.npcESP, 5, function(v)
 			state.npcESP = v
 			npcEsp.refreshVisibility()
 			configManager.save()
 		end, true)
 
-		local gfxCard = createSectionCard(espRight, "card_graphics", "Lighting", 1, true)
-		local fbSwitch = createSwitchRow(gfxCard, "lbl_fullbright", "Clear vision day & night (no flicker)", state.fullbright, 1, function(v)
-			state.fullbright = v
-			if v then
-				applyFullbright()
-			else
-				restoreLighting()
-			end
+		-- Right: วัตถุ & จุดสำคัญ (World ESP)
+		local worldEspCard = createSectionCard(espRight, "card_world_esp", "World", 1, true)
+		local digEspSwitch = createSwitchRow(worldEspCard, "lbl_dig_esp", "Markers for un-dug DigSites + distance", state.digESP, 1, function(v)
+			state.digESP = v
+			npcEsp.extraRefresh()
 			configManager.save()
 		end, true)
-
-		local fogSwitch = createSwitchRow(gfxCard, "lbl_removefog", "Sets FogEnd = 100k & clears Atmosphere", state.removeFog, 2, function(v)
-			state.removeFog = v
-			if v then
-				applyFullbright()
-			else
-				restoreLighting()
-			end
+		local chestEspSwitch = createSwitchRow(worldEspCard, "lbl_chest_esp", "Follows Tier 1-3 filter (T1 Blue • T2 Purple • T3 Gold)", state.chestESP, 2, function(v)
+			state.chestESP = v
+			npcEsp.extraRefresh()
+			configManager.save()
+		end, true)
+		local dropEspSwitch = createSwitchRow(worldEspCard, "lbl_drop_esp", "Labels for Bandit Drops + distance", state.banditDropESP, 3, function(v)
+			state.banditDropESP = v
+			npcEsp.extraRefresh()
+			configManager.save()
+		end, true)
+		local campfireSwitch = createSwitchRow(worldEspCard, "lbl_campfire_esp", "Diamond markers for Campfires & Treehouse", state.campfireESP, 4, function(v)
+			state.campfireESP = v
+			if v then scanCampfires() end
+			updateAllCampfireESPVisibility()
 			configManager.save()
 		end, true)
 
 		table.insert(resetUICallbacks, function()
 			monsterSwitch.setValue(state.enabled)
-			campfireSwitch.setValue(state.campfireESP)
+			animalEspSwitch.setValue(state.animalESP)
+			banditEspSwitch.setValue(state.banditESP)
+			playerEspSwitch.setValue(state.playerESP)
 			npcSwitch.setValue(state.npcESP)
-			fbSwitch.setValue(state.fullbright)
-			fogSwitch.setValue(state.removeFog)
+			digEspSwitch.setValue(state.digESP)
+			chestEspSwitch.setValue(state.chestESP)
+			dropEspSwitch.setValue(state.banditDropESP)
+			campfireSwitch.setValue(state.campfireESP)
+			npcEsp.extraRefresh()
 		end)
 	end
 	buildEspTab()
@@ -15531,8 +17062,32 @@ local function buildLeonHubUI()
 	-- TAB 7: SETTINGS (Left: 6 Themes | Right: Language + Auto Rejoin/Anti-AFK + Config)
 	-- ==========================================
 	local function buildSettingsTab()
-		-- Left: 6 Theme Cards
+		-- Left 1: 6 Theme Cards
 		local themeCard = createSectionCard(settingsLeft, "card_theme", "6 Themes", 1, true)
+		-- Left 2: Graphics & Vision (ย้ายมาจากแท็บ ESP)
+		local gfxCard = createSectionCard(settingsLeft, "card_graphics", "Lighting", 2, true)
+		local fbSwitch = createSwitchRow(gfxCard, "lbl_fullbright", "Clear vision day & night (no flicker)", state.fullbright, 1, function(v)
+			state.fullbright = v
+			if v then
+				applyFullbright()
+			else
+				restoreLighting()
+			end
+			configManager.save()
+		end, true)
+		local fogSwitch = createSwitchRow(gfxCard, "lbl_removefog", "Sets FogEnd = 100k & clears Atmosphere", state.removeFog, 2, function(v)
+			state.removeFog = v
+			if v then
+				applyFullbright()
+			else
+				restoreLighting()
+			end
+			configManager.save()
+		end, true)
+		table.insert(resetUICallbacks, function()
+			fbSwitch.setValue(state.fullbright)
+			fogSwitch.setValue(state.removeFog)
+		end)
 		local themeGrid = Instance.new("Frame")
 		themeGrid.LayoutOrder = 1
 		themeGrid.Size = UDim2.new(1, 0, 0, 120)
@@ -15932,6 +17487,7 @@ antiAfkRejoin.start()
 npcEsp.start()
 startAutoFarmAnimalsLoop()
 startAutoFarmMonstersLoop()
+startAutoFarmBanditsLoop()
 startAutoFarmBossesLoop()
 startMonsterKillAuraLoop()
 startAutoDigChestsLoop()
